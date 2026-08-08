@@ -50,7 +50,6 @@ func (a *App) showOptionsDialog() {
 		pollRB     *walk.RadioButton
 		eventsRB   *walk.RadioButton
 		intervalSL *walk.Slider
-		intervalLB *walk.Label
 		acceptPB   *walk.PushButton
 		cancelPB   *walk.PushButton
 	)
@@ -66,11 +65,13 @@ func (a *App) showOptionsDialog() {
 		a.deps.Log.Warn("lecture du demarrage automatique (machine)", "erreur", err)
 	}
 
-	updateIntervalLabel := func() {
-		if intervalSL == nil || intervalLB == nil {
+	// L'infobulle native du curseur n'affiche que la position (1..10) : elle
+	// est masquee au profit de celle du widget, qui affiche la valeur reelle.
+	updateIntervalTip := func() {
+		if intervalSL == nil {
 			return
 		}
-		_ = intervalLB.SetText(formatSeconds(float64(intervalSL.Value()) * sliderStepSeconds))
+		_ = intervalSL.SetToolTipText(formatSeconds(float64(intervalSL.Value()) * sliderStepSeconds))
 	}
 	updateControls := func() {
 		if intervalSL == nil || pollRB == nil {
@@ -117,7 +118,7 @@ func (a *App) showOptionsDialog() {
 		Icon:          iconProp(a.icon),
 		DefaultButton: &acceptPB,
 		CancelButton:  &cancelPB,
-		MinSize:       Size{Width: 600, Height: 440},
+		MinSize:       Size{Width: 450, Height: 440},
 		Layout:        VBox{},
 		Children: []Widget{
 
@@ -130,10 +131,6 @@ func (a *App) showOptionsDialog() {
 					RadioButton{AssignTo: &noneRB, Text: "Ne pas lancer " + appinfo.Name + " automatiquement"},
 					RadioButton{AssignTo: &userRB, Text: "Au demarrage de ma session (utilisateur courant)"},
 					RadioButton{AssignTo: &machineRB, Text: "Pour tous les utilisateurs, a l'ouverture de session (droits administrateur)"},
-					Label{
-						Text: "L'option \"tous les utilisateurs\" s'ecrit dans le registre de la machine : " +
-							"sa modification peut declencher une invite de securite Windows.",
-					},
 				},
 			},
 
@@ -142,33 +139,36 @@ func (a *App) showOptionsDialog() {
 				Layout: VBox{},
 				Children: []Widget{
 					RadioButton{
-						AssignTo:  &pollRB,
-						Text:      "Scrutation periodique : la liste des processus est relue a intervalle fixe",
+						AssignTo:  &eventsRB,
+						Text:      "Evenements Windows : le systeme signale chaque changement (recommande)",
 						OnClicked: updateControls,
 					},
 					RadioButton{
-						AssignTo:  &eventsRB,
-						Text:      "Evenements Windows : le systeme signale chaque changement (recommande)",
+						AssignTo:  &pollRB,
+						Text:      "Scrutation periodique : la liste des processus est relue a intervalle fixe",
 						OnClicked: updateControls,
 					},
 					Composite{
 						Layout: HBox{},
 						Children: []Widget{
-							Label{Text: "Intervalle de scrutation :"},
+							Label{Text: "Intervalle :"},
+							Label{Text: formatSeconds(sliderMinPos * sliderStepSeconds)},
 							Slider{
 								AssignTo:       &intervalSL,
 								MinValue:       sliderMinPos,
 								MaxValue:       sliderMaxPos,
-								OnValueChanged: updateIntervalLabel,
+								ToolTipsHidden: true,
+								Tracking:       true,
+								OnValueChanged: updateIntervalTip,
 							},
-							Label{AssignTo: &intervalLB, Text: "", MinSize: Size{Width: 50}},
+							Label{Text: formatSeconds(sliderMaxPos * sliderStepSeconds)},
 						},
 					},
 					Label{
-						Text: "En mode evenements, le processeur n'est sollicite qu'aux changements de l'etat " +
-							"du systeme ; un balayage complet de controle reste effectue toutes les 30 secondes. " +
-							"L'inventaire du demarrage, les scripts d'initialisation et les criteres de detection " +
-							"(nom, titre de fenetre, arguments) sont identiques dans les deux modes.",
+						Text: "En mode evenements, le processeur n'est sollicite qu'aux changements ;\n" +
+							"un balayage complet de controle reste effectue toutes les 30 secondes.\n" +
+							"Inventaire du demarrage, scripts d'initialisation et criteres de\n" +
+							"detection sont identiques dans les deux modes.",
 					},
 				},
 			},
@@ -216,7 +216,7 @@ func (a *App) showOptionsDialog() {
 		pos = sliderMaxPos
 	}
 	intervalSL.SetValue(pos)
-	updateIntervalLabel()
+	updateIntervalTip()
 	updateControls()
 
 	dlg.Run()
