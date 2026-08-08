@@ -28,7 +28,7 @@ func runAboutDialog(owner walk.Form, deps Deps, icon *walk.Icon) {
 			"Journal       : %s\r\n"+
 			"Executable    : %s\r\n"+
 			"\r\n"+
-			"Intervalle    : %d s\r\n"+
+			"Detection     : %s\r\n"+
 			"Regles        : %d\r\n"+
 			"Delai d'init  : %d s",
 		appinfo.FullVersion(),
@@ -36,7 +36,7 @@ func runAboutDialog(owner walk.Form, deps Deps, icon *walk.Icon) {
 		deps.Store.Path(),
 		orDash(deps.LogPath),
 		deps.ExePath,
-		cfg.PollIntervalSeconds,
+		detectionSummary(cfg),
 		len(cfg.Watchers),
 		cfg.InitDelaySeconds,
 	)

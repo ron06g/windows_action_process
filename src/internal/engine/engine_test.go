@@ -61,6 +61,24 @@ func (f *fakeRunner) commands() []string {
 
 func (f *fakeRunner) reset() { f.specs = nil }
 
+type fakeEventSource struct {
+	subscribes   []EventOptions
+	unsubscribes int
+	err          error
+	wake         func(string)
+}
+
+func (f *fakeEventSource) Subscribe(opts EventOptions, wake func(string)) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.subscribes = append(f.subscribes, opts)
+	f.wake = wake
+	return nil
+}
+
+func (f *fakeEventSource) Unsubscribe() { f.unsubscribes++ }
+
 // --- utilitaires -----------------------------------------------------------
 
 type harness struct {
@@ -518,6 +536,121 @@ func TestSnapshotReflectsState(t *testing.T) {
 	}
 	if snap.RunningCount() != 1 || snap.ActiveCount() != 1 {
 		t.Fatalf("compteurs incorrects : %+v", snap)
+	}
+}
+
+func TestReconcileEventsFollowsConfig(t *testing.T) {
+	src := &fakeEventSource{}
+	cfg := baseConfig(watcher())
+	cfg.DetectionMode = config.DetectEvents
+
+	h := newHarness(t, cfg)
+	h.engine.events = src
+
+	h.engine.reconcileEvents()
+	if len(src.subscribes) != 1 {
+		t.Fatalf("%d souscription(s), attendu 1", len(src.subscribes))
+	}
+	if src.subscribes[0].Windows {
+		t.Fatal("aucune regle ne filtre sur un titre : la souscription fenetres est inutile")
+	}
+	if h.engine.tickerInterval() != rescanInterval {
+		t.Fatalf("ticker = %s, attendu le balayage de securite %s", h.engine.tickerInterval(), rescanInterval)
+	}
+
+	// Une reconciliation sans changement ne resouscrit pas.
+	h.engine.reconcileEvents()
+	if len(src.subscribes) != 1 || src.unsubscribes != 0 {
+		t.Fatalf("resouscription inutile : %d souscriptions, %d resiliations", len(src.subscribes), src.unsubscribes)
+	}
+
+	// L'ajout d'une regle a titre de fenetre etend la souscription.
+	w := watcher()
+	w.WindowTitle = "rapport"
+	next := baseConfig(w)
+	next.DetectionMode = config.DetectEvents
+	h.engine.applyConfig(next, false)
+	h.engine.reconcileEvents()
+	if len(src.subscribes) != 2 || !src.subscribes[1].Windows {
+		t.Fatalf("souscriptions = %+v, la seconde devait couvrir les fenetres", src.subscribes)
+	}
+	if src.unsubscribes != 1 {
+		t.Fatalf("l'ancienne souscription devait etre resiliee, %d resiliation(s)", src.unsubscribes)
+	}
+
+	// Le retour a la scrutation resilie tout.
+	back := baseConfig(watcher())
+	h.engine.applyConfig(back, false)
+	h.engine.reconcileEvents()
+	if src.unsubscribes != 2 {
+		t.Fatalf("retour scrutation : %d resiliation(s), attendu 2", src.unsubscribes)
+	}
+	if h.engine.tickerInterval() != h.engine.pollInterval() {
+		t.Fatal("le ticker doit revenir a l'intervalle de scrutation")
+	}
+}
+
+func TestReconcileEventsFallsBackWhenSubscribeFails(t *testing.T) {
+	src := &fakeEventSource{err: context.DeadlineExceeded}
+	cfg := baseConfig(watcher())
+	cfg.DetectionMode = config.DetectEvents
+
+	h := newHarness(t, cfg)
+	h.engine.events = src
+	h.engine.reconcileEvents()
+
+	if h.engine.eventsActive {
+		t.Fatal("la souscription a echoue : le moteur doit rester en scrutation")
+	}
+	if h.engine.tickerInterval() != h.engine.pollInterval() {
+		t.Fatal("en echec de souscription, le ticker reste a l'intervalle de scrutation")
+	}
+}
+
+func TestReconcileEventsWithoutSourceStaysOnPolling(t *testing.T) {
+	cfg := baseConfig(watcher())
+	cfg.DetectionMode = config.DetectEvents
+
+	h := newHarness(t, cfg) // aucun EventSource injecte
+	h.engine.reconcileEvents()
+
+	if h.engine.eventsActive {
+		t.Fatal("sans source, le mode evenements ne peut pas s'activer")
+	}
+}
+
+func TestWakeRelevantFiltersOnWatchedNames(t *testing.T) {
+	h := newHarness(t, baseConfig(watcher()))
+
+	cases := map[string]bool{
+		"game.exe":         true,
+		"GAME.EXE":         true,
+		`C:\jeux\game.exe`: true,
+		"autre.exe":        false,
+		"":                 true, // origine inconnue : toujours pertinent
+		"svchost.exe":      false,
+	}
+	for name, want := range cases {
+		if got := h.engine.wakeRelevant(name); got != want {
+			t.Fatalf("wakeRelevant(%q) = %v, attendu %v", name, got, want)
+		}
+	}
+}
+
+func TestPollIntervalAcceptsHalfSecond(t *testing.T) {
+	cfg := baseConfig(watcher())
+	cfg.PollIntervalSeconds = 0.5
+
+	h := newHarness(t, cfg)
+	if got := h.engine.pollInterval(); got != 500*time.Millisecond {
+		t.Fatalf("pollInterval = %s, attendu 500ms", got)
+	}
+
+	// Une valeur invalide retombe sur la valeur par defaut.
+	cfg.PollIntervalSeconds = 0
+	h = newHarness(t, cfg)
+	if got := h.engine.pollInterval(); got != config.DefaultPollIntervalSeconds*time.Second {
+		t.Fatalf("pollInterval = %s, attendu la valeur par defaut", got)
 	}
 }
 

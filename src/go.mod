@@ -10,9 +10,11 @@ go 1.25.0
 //   github.com/lxn/walk              -> systray (NotifyIcon), fenetres, dialogues natifs
 //   github.com/lxn/win               -> bindings Win32 utilises par walk
 //   github.com/shirou/gopsutil/v3    -> lecture des lignes de commande des processus
+//   github.com/go-ole/go-ole         -> souscription WMI du mode evenements
 //   golang.org/x/sys                 -> API Windows (Toolhelp32, registre, mutex)
 
 require (
+	github.com/go-ole/go-ole v1.2.6
 	github.com/lxn/walk v0.0.0-20210112085537-c389da54e794
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	github.com/shirou/gopsutil/v3 v3.24.5
@@ -20,7 +22,6 @@ require (
 )
 
 require (
-	github.com/go-ole/go-ole v1.2.6 // indirect
 	github.com/lufia/plan9stats v0.0.0-20211012122336-39d0f177ccd0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c // indirect
 	github.com/shoenig/go-m1cpu v0.1.6 // indirect

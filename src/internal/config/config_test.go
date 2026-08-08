@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWatcherEnabledDefaultsToTrue(t *testing.T) {
@@ -33,7 +34,7 @@ func TestUnmarshalKeepsDefaultsForAbsentKeys(t *testing.T) {
 	}
 
 	if cfg.PollIntervalSeconds != 5 {
-		t.Fatalf("intervalle = %d, attendu 5", cfg.PollIntervalSeconds)
+		t.Fatalf("intervalle = %g, attendu 5", cfg.PollIntervalSeconds)
 	}
 	if !cfg.NotificationsEnabled {
 		t.Fatal("notifications_enabled absent doit conserver la valeur par defaut (true)")
@@ -60,7 +61,7 @@ func TestNormalizeClampsAndRepairs(t *testing.T) {
 		t.Fatal("des corrections etaient attendues")
 	}
 	if cfg.PollIntervalSeconds != DefaultPollIntervalSeconds {
-		t.Fatalf("intervalle non corrige : %d", cfg.PollIntervalSeconds)
+		t.Fatalf("intervalle non corrige : %g", cfg.PollIntervalSeconds)
 	}
 	if cfg.InitDelaySeconds != DefaultInitDelaySeconds {
 		t.Fatalf("delai d'init non corrige : %d", cfg.InitDelaySeconds)
@@ -107,6 +108,54 @@ func TestNormalizeInitCondition(t *testing.T) {
 	}
 	if got := cfg.Watchers[2].InitCondition; got != InitIfAbsent {
 		t.Fatalf("condition inconnue non corrigee : %q", got)
+	}
+}
+
+func TestPollIntervalAcceptsFractionalSeconds(t *testing.T) {
+	cfg := Default()
+	if err := json.Unmarshal([]byte(`{"poll_interval_seconds":0.5}`), &cfg); err != nil {
+		t.Fatalf("unmarshal : %v", err)
+	}
+	if fixes := cfg.Normalize(); len(fixes) != 0 {
+		t.Fatalf("0.5 s est dans les bornes, corrections inattendues : %v", fixes)
+	}
+	if got := cfg.PollInterval(); got != 500*time.Millisecond {
+		t.Fatalf("PollInterval = %s, attendu 500ms", got)
+	}
+
+	// Sous la borne basse, la valeur par defaut reprend la main.
+	cfg.PollIntervalSeconds = 0.1
+	if fixes := cfg.Normalize(); len(fixes) == 0 {
+		t.Fatal("0.1 s doit etre corrige")
+	}
+	if cfg.PollIntervalSeconds != DefaultPollIntervalSeconds {
+		t.Fatalf("intervalle non corrige : %g", cfg.PollIntervalSeconds)
+	}
+}
+
+func TestNormalizeDetectionMode(t *testing.T) {
+	cfg := Default()
+
+	// La cle absente reste absente du fichier et vaut "polling" a l'usage.
+	if cfg.Normalize(); cfg.DetectionMode != "" {
+		t.Fatalf("mode vide modifie : %q", cfg.DetectionMode)
+	}
+	if got := cfg.DetectionMode.Normalized(); got != DetectPolling {
+		t.Fatalf("mode par defaut = %q, attendu %q", got, DetectPolling)
+	}
+
+	cfg.DetectionMode = " Events "
+	cfg.Normalize()
+	if cfg.DetectionMode != DetectEvents {
+		t.Fatalf("mode non normalise : %q", cfg.DetectionMode)
+	}
+
+	cfg.DetectionMode = "magie"
+	if fixes := cfg.Normalize(); len(fixes) == 0 {
+		t.Fatal("un mode inconnu doit etre signale")
+	}
+	if cfg.DetectionMode != "" {
+		t.Fatalf("mode inconnu non corrige : %q", cfg.DetectionMode)
 	}
 }
 
@@ -190,7 +239,7 @@ func TestStoreRoundTripAndBackup(t *testing.T) {
 	}
 	cfg := reloaded.Config()
 	if cfg.PollIntervalSeconds != 7 {
-		t.Fatalf("intervalle relu = %d, attendu 7", cfg.PollIntervalSeconds)
+		t.Fatalf("intervalle relu = %g, attendu 7", cfg.PollIntervalSeconds)
 	}
 	if len(cfg.Watchers) != 1 || cfg.Watchers[0].Name != "Test" {
 		t.Fatalf("regles relues incorrectes : %+v", cfg.Watchers)
@@ -220,7 +269,7 @@ func TestLoadAcceptsUTF8BOM(t *testing.T) {
 		t.Fatalf("une marque UTF-8 ne doit pas empecher la lecture : %v", err)
 	}
 	if got := store.Config().PollIntervalSeconds; got != 4 {
-		t.Fatalf("intervalle relu = %d, attendu 4", got)
+		t.Fatalf("intervalle relu = %g, attendu 4", got)
 	}
 }
 

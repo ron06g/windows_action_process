@@ -43,9 +43,22 @@ type Deps struct {
 	Runner   ScriptRunner
 	Log      *slog.Logger
 	Notifier Notifier
+	// Events est la source d'evenements du mode "events". Nil est accepte :
+	// le moteur reste alors en scrutation, quel que soit le mode configure.
+	Events EventSource
 	// Now permet de simuler l'horloge dans les tests (nil = time.Now).
 	Now func() time.Time
 }
+
+// Cadences du mode evenements.
+const (
+	// debounceDelay coalesce une rafale d'evenements en un seul cycle de
+	// verification : dix processus lances d'un coup ne coutent qu'un tick.
+	debounceDelay = 250 * time.Millisecond
+	// rescanInterval est le balayage complet de securite : il rattrape un
+	// evenement perdu (rafale ecretee, WMI momentanement muet) sans peser.
+	rescanInterval = 30 * time.Second
+)
 
 // Engine est le moteur de surveillance.
 type Engine struct {
@@ -61,6 +74,12 @@ type Engine struct {
 	index         map[string][]*watcherState
 	lastListError string
 
+	// Souscription aux evenements systeme (goroutine de boucle uniquement).
+	events       EventSource
+	eventsActive bool
+	eventOpts    EventOptions
+	eventsWarned bool
+
 	enabled atomic.Bool
 	started atomic.Bool
 
@@ -70,6 +89,7 @@ type Engine struct {
 	onChange func(Snapshot)
 
 	cmdCh  chan command
+	wakeCh chan string
 	stopCh chan struct{}
 	doneCh chan struct{}
 
@@ -132,9 +152,11 @@ func New(deps Deps) *Engine {
 		log:      log,
 		now:      nowFn,
 		notifier: deps.Notifier,
+		events:   deps.Events,
 		byID:     map[string]*watcherState{},
 		index:    map[string][]*watcherState{},
 		cmdCh:    make(chan command),
+		wakeCh:   make(chan string, 128),
 		stopCh:   make(chan struct{}),
 		doneCh:   make(chan struct{}),
 	}
@@ -224,15 +246,28 @@ func (e *Engine) send(c command) {
 
 func (e *Engine) loop(initial config.Config) {
 	defer close(e.doneCh)
+	defer e.dropEvents()
 
 	e.applyConfig(initial, true)
+	e.reconcileEvents()
 	e.log.Info("moteur demarre",
 		"regles", len(e.order),
-		"intervalle", e.pollInterval().String(),
+		"mode", e.cfg.DetectionMode.Label(),
+		"intervalle", e.tickerInterval().String(),
 		"surveillance", e.enabled.Load())
 
-	ticker := time.NewTicker(e.pollInterval())
+	ticker := time.NewTicker(e.tickerInterval())
 	defer ticker.Stop()
+
+	// Anti-rafale du mode evenements : le premier reveil pertinent arme le
+	// minuteur, les suivants sont absorbes jusqu'a son echeance.
+	var debounce *time.Timer
+	var debounceC <-chan time.Time
+	defer func() {
+		if debounce != nil {
+			debounce.Stop()
+		}
+	}()
 
 	// Premier cycle immediat : photographie de l'etat courant.
 	e.tick()
@@ -279,14 +314,40 @@ func (e *Engine) loop(initial config.Config) {
 			e.tick()
 			rearmInit()
 
+		case name := <-e.wakeCh:
+			relevant := e.wakeRelevant(name)
+			// La rafale est vidangee d'un coup : chaque evenement restant est
+			// tout de meme confronte aux regles, un seul pertinent suffit.
+			for drained := false; !drained; {
+				select {
+				case n := <-e.wakeCh:
+					if e.wakeRelevant(n) {
+						relevant = true
+					}
+				default:
+					drained = true
+				}
+			}
+			if relevant && debounceC == nil {
+				debounce = time.NewTimer(debounceDelay)
+				debounceC = debounce.C
+			}
+
+		case <-debounceC:
+			debounceC = nil
+			e.tick()
+			rearmInit()
+
 		case c := <-e.cmdCh:
 			switch c.kind {
 			case cmdSetConfig:
-				previous := e.pollInterval()
+				previous := e.tickerInterval()
 				e.applyConfig(c.cfg, false)
-				if e.pollInterval() != previous {
-					ticker.Reset(e.pollInterval())
-					e.log.Info("intervalle de scrutation modifie", "intervalle", e.pollInterval().String())
+				e.reconcileEvents()
+				if next := e.tickerInterval(); next != previous {
+					ticker.Reset(next)
+					e.log.Info("cadence de verification modifiee",
+						"mode", e.cfg.DetectionMode.Label(), "intervalle", next.String())
 				}
 				e.tick()
 				rearmInit()
@@ -391,10 +452,84 @@ func (e *Engine) applyConfig(cfg config.Config, initialStart bool) {
 // configuration ecrite a la main ne doit jamais pouvoir faire tomber
 // l'application.
 func (e *Engine) pollInterval() time.Duration {
-	if d := e.cfg.PollInterval(); d >= time.Second {
-		return d
+	if e.cfg.PollIntervalSeconds >= config.MinPollIntervalSeconds {
+		return e.cfg.PollInterval()
 	}
 	return config.DefaultPollIntervalSeconds * time.Second
+}
+
+// tickerInterval retourne la periode du ticker de la boucle : la scrutation
+// configuree, ou le balayage de securite quand les evenements font le travail.
+func (e *Engine) tickerInterval() time.Duration {
+	if e.eventsActive {
+		return rescanInterval
+	}
+	return e.pollInterval()
+}
+
+// reconcileEvents aligne la souscription aux evenements systeme sur la
+// configuration courante. Appelee depuis la goroutine de boucle uniquement.
+// En cas d'echec de souscription, le moteur reste en scrutation : le mode
+// evenements est une optimisation, jamais une condition de fonctionnement.
+func (e *Engine) reconcileEvents() {
+	want := e.cfg.DetectionMode.Normalized() == config.DetectEvents
+	if want && e.events == nil {
+		if !e.eventsWarned {
+			e.log.Warn("mode evenements configure mais aucune source disponible ; scrutation conservee")
+			e.eventsWarned = true
+		}
+		want = false
+	}
+	if !want {
+		e.dropEvents()
+		return
+	}
+
+	opts := EventOptions{Windows: e.needsWindowTitles()}
+	if e.eventsActive && opts == e.eventOpts {
+		return
+	}
+
+	e.dropEvents()
+	if err := e.events.Subscribe(opts, e.wakeFromEvent); err != nil {
+		e.log.Warn("souscription aux evenements impossible ; scrutation conservee", "erreur", err)
+		return
+	}
+	e.eventsActive = true
+	e.eventOpts = opts
+	e.log.Info("souscription aux evenements systeme active",
+		"fenetres", opts.Windows, "balayage_de_securite", rescanInterval.String())
+}
+
+// dropEvents resilie la souscription courante, si elle existe.
+func (e *Engine) dropEvents() {
+	if !e.eventsActive {
+		return
+	}
+	e.events.Unsubscribe()
+	e.eventsActive = false
+}
+
+// wakeFromEvent est le rappel remis a la source d'evenements. Il est invoque
+// depuis ses goroutines : l'envoi est non bloquant, une rafale au-dela de la
+// capacite du canal est simplement ecartee, le balayage de securite rattrapant
+// un eventuel changement manque.
+func (e *Engine) wakeFromEvent(name string) {
+	select {
+	case e.wakeCh <- name:
+	default:
+	}
+}
+
+// wakeRelevant confronte un reveil aux regles : un evenement de processus qui
+// ne correspond a aucune regle ne merite pas un cycle. Un nom vide (evenement
+// de fenetre, origine inconnue) est toujours pertinent.
+func (e *Engine) wakeRelevant(name string) bool {
+	if name == "" {
+		return true
+	}
+	_, ok := e.index[proc.NormalizeName(name)]
+	return ok
 }
 
 // earliestInitDeadline retourne la plus proche echeance d'initialisation.

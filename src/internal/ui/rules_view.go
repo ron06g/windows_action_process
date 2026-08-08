@@ -173,6 +173,7 @@ func (a *App) rulesViewChildren() []Widget {
 				PushButton{Text: "Dupliquer", MinSize: Size{Width: 100}, OnClicked: func() { a.onDuplicateRule() }},
 				PushButton{Text: "Supprimer", MinSize: Size{Width: 100}, OnClicked: func() { a.onDeleteRule() }},
 				HSpacer{},
+				PushButton{Text: "Options...", MinSize: Size{Width: 100}, OnClicked: func() { a.showOptionsDialog() }},
 				PushButton{Text: "Fermer", MinSize: Size{Width: 100}, OnClicked: func() { a.hideMainWindow() }},
 			},
 		},
@@ -233,8 +234,8 @@ func (a *App) refreshRules() {
 			state = "active"
 		}
 		_ = a.statusLB.SetText(fmt.Sprintf(
-			"Surveillance %s - intervalle %d s - %d regle(s) - configuration : %s",
-			state, cfg.PollIntervalSeconds, len(cfg.Watchers), a.deps.Store.Path()))
+			"Surveillance %s - %s - %d regle(s) - configuration : %s",
+			state, detectionSummary(cfg), len(cfg.Watchers), a.deps.Store.Path()))
 	}
 }
 

@@ -14,7 +14,7 @@ import (
 // Bornes appliquees aux valeurs numeriques de la configuration.
 const (
 	DefaultPollIntervalSeconds = 2
-	MinPollIntervalSeconds     = 1
+	MinPollIntervalSeconds     = 0.5
 	MaxPollIntervalSeconds     = 3600
 
 	DefaultInitDelaySeconds = 10
@@ -31,8 +31,15 @@ const (
 // supplementaires sont optionnels et disposent tous d'une valeur par defaut,
 // de sorte qu'un fichier minimaliste reste valide.
 type Config struct {
-	// PollIntervalSeconds est la periode de scrutation des processus.
-	PollIntervalSeconds int `json:"poll_interval_seconds"`
+	// PollIntervalSeconds est la periode de scrutation des processus. La valeur
+	// est un nombre de secondes, fractionnaire depuis l'ajout de la page
+	// d'options (0.5 au minimum) ; les fichiers ecrits avec un entier restent
+	// valides tels quels.
+	PollIntervalSeconds float64 `json:"poll_interval_seconds"`
+	// DetectionMode choisit la strategie de detection : "polling" (scrutation
+	// periodique, defaut) ou "events" (le systeme notifie les changements ;
+	// quasi aucune activite en arriere-plan). Vide vaut "polling".
+	DetectionMode DetectionMode `json:"detection_mode,omitempty"`
 	// NotificationsEnabled active les bulles de notification Windows.
 	NotificationsEnabled bool `json:"notifications_enabled"`
 	// MonitoringEnabled memorise l'etat de l'interrupteur global du menu.
@@ -53,6 +60,36 @@ type Config struct {
 	LogLevel string `json:"log_level"`
 	// Watchers est la liste des regles de surveillance.
 	Watchers []Watcher `json:"watchers"`
+}
+
+// DetectionMode est la strategie de veille du moteur.
+type DetectionMode string
+
+const (
+	// DetectPolling scrute l'inventaire des processus a intervalle fixe.
+	// Comportement historique, applique quand la cle est absente.
+	DetectPolling DetectionMode = "polling"
+	// DetectEvents s'appuie sur les notifications du systeme (WMI pour les
+	// processus, hooks WinEvent pour les fenetres) : le moteur ne travaille
+	// qu'aux changements, un balayage de securite espace le reste.
+	DetectEvents DetectionMode = "events"
+)
+
+// Normalized ramene une valeur libre, saisie a la main dans le JSON, a l'un
+// des deux modes connus.
+func (m DetectionMode) Normalized() DetectionMode {
+	if DetectionMode(strings.ToLower(strings.TrimSpace(string(m)))) == DetectEvents {
+		return DetectEvents
+	}
+	return DetectPolling
+}
+
+// Label retourne le libelle affiche dans l'interface et le journal.
+func (m DetectionMode) Label() string {
+	if m.Normalized() == DetectEvents {
+		return "evenements Windows"
+	}
+	return "scrutation periodique"
 }
 
 // InitCondition decide du sort du script d'initialisation lorsque la fenetre
@@ -163,7 +200,7 @@ func (c Config) Clone() Config {
 
 // PollInterval retourne la periode de scrutation sous forme de duree.
 func (c Config) PollInterval() time.Duration {
-	return time.Duration(c.PollIntervalSeconds) * time.Second
+	return time.Duration(c.PollIntervalSeconds * float64(time.Second))
 }
 
 // ScriptTimeout retourne la limite de duree des scripts (0 = illimite).
@@ -242,9 +279,18 @@ func (c *Config) Normalize() []string {
 	var fixes []string
 
 	if c.PollIntervalSeconds < MinPollIntervalSeconds || c.PollIntervalSeconds > MaxPollIntervalSeconds {
-		fixes = append(fixes, fmt.Sprintf("poll_interval_seconds=%d hors bornes [%d..%d], ramene a %d",
-			c.PollIntervalSeconds, MinPollIntervalSeconds, MaxPollIntervalSeconds, DefaultPollIntervalSeconds))
+		fixes = append(fixes, fmt.Sprintf("poll_interval_seconds=%g hors bornes [%g..%g], ramene a %g",
+			c.PollIntervalSeconds, float64(MinPollIntervalSeconds), float64(MaxPollIntervalSeconds), float64(DefaultPollIntervalSeconds)))
 		c.PollIntervalSeconds = DefaultPollIntervalSeconds
+	}
+	switch m := DetectionMode(strings.ToLower(strings.TrimSpace(string(c.DetectionMode)))); m {
+	case "":
+		// Cle absente : la scrutation par defaut s'applique sans l'ecrire.
+	case DetectPolling, DetectEvents:
+		c.DetectionMode = m
+	default:
+		fixes = append(fixes, fmt.Sprintf("detection_mode=%q inconnu, scrutation appliquee", string(c.DetectionMode)))
+		c.DetectionMode = ""
 	}
 	if c.InitDelaySeconds < MinInitDelaySeconds || c.InitDelaySeconds > MaxInitDelaySeconds {
 		fixes = append(fixes, fmt.Sprintf("init_delay_seconds=%d hors bornes [%d..%d], ramene a %d",

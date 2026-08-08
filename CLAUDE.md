@@ -72,6 +72,23 @@ moteur pour changer un reglage : elle ecrit dans le `Store`, qui rediffuse.
    sont des interfaces ; `engine_test.go` injecte un inventaire simule et
    appelle `applyConfig` puis `tick()` directement, avec une horloge controlee.
 
+### Les deux modes de detection
+
+`detection_mode` choisit le declencheur des cycles, jamais leur contenu : un
+cycle (`tick`) est identique dans les deux modes.
+
+- **polling** (defaut) : ticker a `poll_interval_seconds` (0.5 a 3600 s,
+  fractions acceptees).
+- **events** : le ticker devient un balayage de securite (30 s) ; les reveils
+  viennent de `procevents` (WMI pour les processus, hooks WinEvent pour les
+  fenetres, souscrits seulement si une regle filtre sur un titre). Les reveils
+  passent par `wakeCh`, sont filtres par nom de processus contre l'index, puis
+  anti-rafale de 250 ms avant le tick. Echec de souscription = retour
+  silencieux a la scrutation (le mode evenements est une optimisation, jamais
+  une condition de fonctionnement). La souscription est reconciliee a chaque
+  `applyConfig` via `reconcileEvents`, uniquement depuis la goroutine de
+  boucle.
+
 ### Machine a etats d'une regle
 
 Dans `engine.evaluate` :
@@ -102,14 +119,19 @@ Ne pas casser cet ordre en ajoutant un critere couteux avant les autres.
 ### Paquets
 
 `config` (donnees + ecriture atomique), `proc` (inventaire + correspondance),
-`engine` (boucle), `executor` (analyse et lancement des commandes), `logging`,
-`autostart`, `platform`, `ui`. `cmd/procwatch/main.go` ne fait que du cablage :
-ajouter un mode service ou une CLI = ecrire un nouveau `cmd/`, sans toucher au
-reste.
+`engine` (boucle), `procevents` (souscription WMI + hooks WinEvent du mode
+evenements), `executor` (analyse et lancement des commandes), `logging`,
+`autostart` (cles Run session et machine ; un vrai service Windows est ecarte
+delibere : session 0 = pas de systray ni de scripts dans la session
+utilisateur), `platform` (instance unique, ShellExecute, RunElevated),
+`ui`. `cmd/procwatch/main.go` ne fait que du cablage : ajouter un mode service
+ou une CLI = ecrire un nouveau `cmd/`, sans toucher au reste. Le drapeau
+`-autostart-machine` est le mode assistant relance en eleve (UAC) par la page
+d'options pour ecrire la cle Run de la machine.
 
 `config`, `proc`, `engine` et `executor/command.go` se compilent et se testent
-partout. `ui`, `platform`, et les fichiers `*_windows.go` sont sous
-`//go:build windows`.
+partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go` sont
+sous `//go:build windows`.
 
 ## Pieges (tous rencontres, tous couteux)
 
@@ -145,7 +167,17 @@ pointeur nul type : `if n.treeParent == nil { return nil }`.
 (style `WS_HSCROLL`). L'omettre pour obtenir un retour a la ligne.
 
 **`windows.NewCallback` alloue un tremplin qui n'est jamais libere.** Le rappel
-de `EnumWindows` est cree une seule fois, a la construction du prober.
+de `EnumWindows` est cree une seule fois, a la construction du prober ; celui
+des hooks WinEvent est une variable de paquet.
+
+**Les parametres 32 bits d'un rappel Windows x64 arrivent avec la moitie haute
+du registre indefinie.** Comparer le `uintptr` complet (`idObject != 0`) rejette
+silencieusement tous les evenements ; tronquer d'abord (`int32(uint32(v))`).
+Rencontre dans le rappel WinEvent de `procevents`.
+
+**`NextEvent` (WMI) signale son depassement de delai par une erreur.** Elle se
+reconnait a la duree de l'appel plutot qu'au HRESULT exact, que la couche
+d'automation ne restitue pas fidelement. Voir `watchWMI`.
 
 **`cmd.Wait()` attend la fermeture des tuyaux de sortie, pas seulement la fin
 du processus.** Un script qui lance un programme resident (`start /B`) lui

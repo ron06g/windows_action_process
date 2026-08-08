@@ -71,7 +71,7 @@ notification**, a cote de l'horloge.
 | Ajouter un suivi... | Formulaire de creation d'une regle |
 | Surveillance active | Suspend ou reprend la surveillance globale |
 | Notifications | Active ou coupe les bulles d'information |
-| Demarrer avec Windows | Gere la cle de registre `HKCU\...\Run` |
+| Options... | Page d'options : demarrage automatique et mode de detection |
 | Recharger la configuration | Relit `config.json` apres une modification manuelle |
 | Editer config.json... | Ouvre le fichier dans l'editeur par defaut |
 | Ouvrir le journal... | Ouvre `ProcWatch.log` |
@@ -100,6 +100,40 @@ bouton **Tester** qui l'execute immediatement et affiche son compte rendu.
 Le script d'initialisation dispose en plus d'un selecteur **Declencher**, qui
 choisit la condition evaluee a l'echeance du delai : *si le processus est
 absent* (defaut), *si le processus est en cours*, ou *a chaque demarrage*.
+
+### La page d'options
+
+Ouverte par le bouton **Options...** de la fenetre principale ou l'entree du
+menu de l'icone, elle regroupe deux reglages.
+
+**Demarrage automatique** - trois choix exclusifs :
+
+| Choix | Realisation |
+|-------|-------------|
+| Ne pas lancer automatiquement | Aucune inscription |
+| Au demarrage de ma session | Cle `HKCU\...\Run`, aucune elevation |
+| Pour tous les utilisateurs | Cle `HKLM\...\Run` : ProcWatch demarre a l'ouverture de session de chaque compte. L'ecriture exige des droits d'administrateur : si necessaire, une invite UAC s'affiche et un assistant eleve ecrit la cle |
+
+Un service Windows a ete ecarte deliberement : un service vit dans la session
+0, sans acces au bureau, ce qui interdirait l'icone de notification et
+l'execution des scripts dans la session de l'utilisateur. La cle Run de la
+machine rend le meme service (demarrage pour tous) sans ces sacrifices.
+
+**Mode de detection** - deux strategies :
+
+* **Scrutation periodique** : la liste des processus est relue a intervalle
+  fixe, reglable au curseur de 0,5 a 5 secondes. Comportement historique.
+* **Evenements Windows** (recommande) : ProcWatch souscrit aupres du systeme
+  (WMI pour les processus ; hooks WinEvent pour les fenetres, uniquement si une
+  regle filtre sur un titre) et ne travaille qu'aux changements. Au repos, la
+  consommation processeur est nulle. Un balayage complet de controle reste
+  effectue toutes les 30 secondes pour rattraper un evenement manque.
+
+Dans les deux modes, l'inventaire complet du demarrage, les scripts
+d'initialisation et les criteres de detection (nom, titre de fenetre, filtre
+d'arguments) sont strictement identiques : seul le declencheur des cycles de
+verification change. Si la souscription echoue (service WMI arrete, par
+exemple), le moteur reste en scrutation et le signale dans le journal.
 
 ### La fenetre de recherche de processus
 
@@ -143,6 +177,7 @@ Autres options : `-loglevel debug`, `-allow-multiple`, `-console`, `-version`.
 ```json
 {
   "poll_interval_seconds": 2,
+  "detection_mode": "polling",
   "notifications_enabled": true,
   "monitoring_enabled": true,
   "init_delay_seconds": 10,
@@ -175,7 +210,8 @@ avec un message qui le dit.
 
 | Cle | Defaut | Role |
 |-----|--------|------|
-| `poll_interval_seconds` | `2` | Periode de scrutation (1 a 3600) |
+| `poll_interval_seconds` | `2` | Periode de scrutation (0.5 a 3600, fractions acceptees) |
+| `detection_mode` | `"polling"` | `polling` (scrutation) ou `events` (notifications du systeme) |
 | `notifications_enabled` | `true` | Bulles Windows sur declenchement |
 | `monitoring_enabled` | `true` | Etat de l'interrupteur global |
 | `init_delay_seconds` | `10` | Delai de grace du script d'initialisation |
@@ -276,10 +312,11 @@ src/
     config/                     modele de donnees, lecture/ecriture atomique
     proc/                       inventaire des processus + regles de correspondance
     engine/                     boucle de surveillance et machine a etats
+    procevents/                 evenements systeme (WMI, hooks WinEvent)
     executor/                   analyse et execution des commandes
     logging/                    journal avec rotation
-    autostart/                  cle de registre Run
-    platform/                   instance unique, ShellExecute, MessageBox
+    autostart/                  cles de registre Run (session et machine)
+    platform/                   instance unique, ShellExecute, elevation UAC
     ui/                         systray, menus et fenetres (walk)
 ```
 

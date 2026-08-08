@@ -23,9 +23,10 @@ var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 
-	procCreateMutexW  = kernel32.NewProc("CreateMutexW")
-	procMessageBoxW   = user32.NewProc("MessageBoxW")
-	procShellExecuteW = shell32.NewProc("ShellExecuteW")
+	procCreateMutexW    = kernel32.NewProc("CreateMutexW")
+	procMessageBoxW     = user32.NewProc("MessageBoxW")
+	procShellExecuteW   = shell32.NewProc("ShellExecuteW")
+	procShellExecuteExW = shell32.NewProc("ShellExecuteExW")
 )
 
 // Constantes MessageBox.
@@ -107,6 +108,87 @@ func OpenWithDefaultApp(path string) error {
 		return fmt.Errorf("ouverture de %s impossible (code %d) : %w", path, ret, callErr)
 	}
 	return nil
+}
+
+// shellExecuteInfo reproduit la structure SHELLEXECUTEINFOW (agencement x64).
+type shellExecuteInfo struct {
+	cbSize         uint32
+	fMask          uint32
+	hwnd           uintptr
+	lpVerb         *uint16
+	lpFile         *uint16
+	lpParameters   *uint16
+	lpDirectory    *uint16
+	nShow          int32
+	hInstApp       uintptr
+	lpIDList       uintptr
+	lpClass        *uint16
+	hkeyClass      uintptr
+	dwHotKey       uint32
+	hIconOrMonitor uintptr
+	hProcess       windows.Handle
+}
+
+const (
+	seeMaskNoCloseProcess = 0x00000040
+	errorCancelled        = syscall.Errno(1223)
+)
+
+// ErrElevationCancelled signale que l'utilisateur a refuse l'invite UAC.
+var ErrElevationCancelled = errors.New("elevation refusee par l'utilisateur")
+
+// RunElevated lance un executable via le verbe "runas" (invite UAC), attend sa
+// terminaison et retourne son code de sortie. Sert au mode assistant qui ecrit
+// les reglages machine (demarrage automatique pour tous les utilisateurs).
+func RunElevated(exe string, args []string) (int, error) {
+	verb, err := windows.UTF16PtrFromString("runas")
+	if err != nil {
+		return 0, err
+	}
+	file, err := windows.UTF16PtrFromString(exe)
+	if err != nil {
+		return 0, err
+	}
+	params, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(args))
+	if err != nil {
+		return 0, err
+	}
+
+	info := shellExecuteInfo{
+		fMask:        seeMaskNoCloseProcess,
+		lpVerb:       verb,
+		lpFile:       file,
+		lpParameters: params,
+		nShow:        swShowNormal,
+	}
+	info.cbSize = uint32(unsafe.Sizeof(info))
+
+	ret, _, callErr := procShellExecuteExW.Call(uintptr(unsafe.Pointer(&info)))
+	runtime.KeepAlive(verb)
+	runtime.KeepAlive(file)
+	runtime.KeepAlive(params)
+
+	if ret == 0 {
+		var errno syscall.Errno
+		if errors.As(callErr, &errno) && errno == errorCancelled {
+			return 0, ErrElevationCancelled
+		}
+		return 0, fmt.Errorf("lancement eleve de %s : %w", exe, callErr)
+	}
+	if info.hProcess == 0 {
+		// Pas de handle : impossible d'attendre, on considere l'action lancee.
+		return 0, nil
+	}
+	defer func() { _ = windows.CloseHandle(info.hProcess) }()
+
+	if _, err := windows.WaitForSingleObject(info.hProcess, windows.INFINITE); err != nil {
+		return 0, fmt.Errorf("attente du processus eleve : %w", err)
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(info.hProcess, &code); err != nil {
+		return 0, fmt.Errorf("code de sortie du processus eleve : %w", err)
+	}
+	return int(code), nil
 }
 
 // MessageBox affiche une boite de dialogue native. Utilisee avant

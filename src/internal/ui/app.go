@@ -23,7 +23,6 @@ import (
 	"github.com/lxn/win"
 
 	"procwatch/internal/appinfo"
-	"procwatch/internal/autostart"
 	"procwatch/internal/config"
 	"procwatch/internal/engine"
 	"procwatch/internal/executor"
@@ -56,7 +55,6 @@ type App struct {
 
 	actMonitoring    *walk.Action
 	actNotifications *walk.Action
-	actAutostart     *walk.Action
 
 	rulesTV    *walk.TableView
 	rulesModel *rulesModel
@@ -237,13 +235,15 @@ func (a *App) buildTray() error {
 	if a.actNotifications, err = addCheck("Notifications", a.toggleNotifications); err != nil {
 		return err
 	}
-	if a.actAutostart, err = addCheck("Demarrer avec Windows", a.toggleAutostart); err != nil {
-		return err
-	}
 	if err := sep(); err != nil {
 		return err
 	}
 
+	// Le demarrage automatique se regle desormais dans la page d'options, qui
+	// distingue la session courante de la machine entiere.
+	if _, err := add("Options...", a.showOptionsDialog); err != nil {
+		return err
+	}
 	if _, err := add("Recharger la configuration", a.reloadConfig); err != nil {
 		return err
 	}
@@ -323,13 +323,6 @@ func (a *App) refreshMenu(cfg config.Config) {
 	if a.actNotifications != nil {
 		_ = a.actNotifications.SetChecked(cfg.NotificationsEnabled)
 	}
-	if a.actAutostart != nil {
-		enabled, _, err := autostart.Enabled(appinfo.Name)
-		if err != nil {
-			a.deps.Log.Warn("lecture du demarrage automatique impossible", "erreur", err)
-		}
-		_ = a.actAutostart.SetChecked(enabled)
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -359,26 +352,6 @@ func (a *App) toggleNotifications() {
 	a.refreshMenu(a.deps.Store.Config())
 }
 
-func (a *App) toggleAutostart() {
-	enabled, _, err := autostart.Enabled(appinfo.Name)
-	if err != nil {
-		showError(a.mw, "Demarrage automatique", err)
-		return
-	}
-
-	if enabled {
-		err = autostart.Disable(appinfo.Name)
-	} else {
-		command := autostart.CommandLine(a.deps.ExePath, a.deps.Store.Path(), a.deps.ConfigIsDefault)
-		err = autostart.Enable(appinfo.Name, command)
-	}
-	if err != nil {
-		showError(a.mw, "Demarrage automatique", err)
-	}
-
-	a.refreshMenu(a.deps.Store.Config())
-}
-
 func (a *App) reloadConfig() {
 	fixes, err := a.deps.Store.Load()
 	if err != nil {
@@ -387,8 +360,8 @@ func (a *App) reloadConfig() {
 	}
 
 	cfg := a.deps.Store.Config()
-	message := fmt.Sprintf("Configuration rechargee.\n\n%d regle(s), intervalle %d s.",
-		len(cfg.Watchers), cfg.PollIntervalSeconds)
+	message := fmt.Sprintf("Configuration rechargee.\n\n%d regle(s), %s.",
+		len(cfg.Watchers), detectionSummary(cfg))
 	if len(fixes) > 0 {
 		message += "\n\nCorrections appliquees :\n- " + strings.Join(fixes, "\n- ")
 	}

@@ -17,12 +17,14 @@ import (
 	"time"
 
 	"procwatch/internal/appinfo"
+	"procwatch/internal/autostart"
 	"procwatch/internal/config"
 	"procwatch/internal/engine"
 	"procwatch/internal/executor"
 	"procwatch/internal/logging"
 	"procwatch/internal/platform"
 	"procwatch/internal/proc"
+	"procwatch/internal/procevents"
 	"procwatch/internal/ui"
 )
 
@@ -31,10 +33,11 @@ import (
 const shutdownGrace = 2 * time.Second
 
 type options struct {
-	configPath    string
-	logLevel      string
-	allowMultiple bool
-	console       bool
+	configPath       string
+	logLevel         string
+	allowMultiple    bool
+	console          bool
+	autostartMachine string
 }
 
 func main() {
@@ -55,12 +58,20 @@ func main() {
 		"autorise le lancement de plusieurs instances")
 	flag.BoolVar(&opts.console, "console", false,
 		"duplique le journal sur la sortie d'erreur")
+	flag.StringVar(&opts.autostartMachine, "autostart-machine", "",
+		"usage interne (assistant eleve) : inscrit (enable) ou retire (disable) le demarrage automatique pour tous les utilisateurs, puis quitte")
 	flag.BoolVar(&versionFlag, "version", false, "affiche la version et quitte")
 	flag.Parse()
 
 	if versionFlag {
 		platform.MessageBox(appinfo.Name, appinfo.Name+" "+appinfo.FullVersion(), false)
 		return
+	}
+
+	// Mode assistant : lance en eleve par la page d'options pour ecrire la cle
+	// Run de la machine. Aucune interface, aucun verrou d'instance unique.
+	if opts.autostartMachine != "" {
+		os.Exit(applyMachineAutostart(opts))
 	}
 
 	if err := run(opts); err != nil {
@@ -134,6 +145,7 @@ func run(opts options) error {
 		Prober: prober,
 		Runner: runner,
 		Log:    log,
+		Events: procevents.New(log),
 	})
 
 	// --- Interface ---------------------------------------------------------
@@ -179,6 +191,39 @@ func run(opts options) error {
 	log.Info("arret", "code", code)
 
 	return nil
+}
+
+// applyMachineAutostart execute l'action demandee par la page d'options sur la
+// cle Run de la machine. Le processus est cense etre eleve : sinon, l'echec
+// d'acces est simplement signale.
+func applyMachineAutostart(opts options) int {
+	exePath, err := os.Executable()
+	if err != nil {
+		platform.MessageBox(appinfo.Name+" - demarrage automatique", err.Error(), true)
+		return 1
+	}
+	configPath, err := config.ResolvePath(opts.configPath)
+	if err != nil {
+		platform.MessageBox(appinfo.Name+" - demarrage automatique", err.Error(), true)
+		return 1
+	}
+	defaultPath, _ := config.ResolvePath("")
+	configIsDefault := strings.EqualFold(configPath, defaultPath)
+
+	switch strings.ToLower(strings.TrimSpace(opts.autostartMachine)) {
+	case "enable":
+		command := autostart.CommandLine(exePath, configPath, configIsDefault)
+		err = autostart.EnableAt(autostart.ScopeMachine, appinfo.Name, command)
+	case "disable":
+		err = autostart.DisableAt(autostart.ScopeMachine, appinfo.Name)
+	default:
+		err = fmt.Errorf("valeur -autostart-machine inconnue : %q (attendu enable ou disable)", opts.autostartMachine)
+	}
+	if err != nil {
+		platform.MessageBox(appinfo.Name+" - demarrage automatique", err.Error(), true)
+		return 1
+	}
+	return 0
 }
 
 func firstNonEmpty(values ...string) string {
