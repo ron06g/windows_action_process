@@ -81,8 +81,13 @@ cycle (`tick`) est identique dans les deux modes.
   fractions acceptees).
 - **events** : le ticker devient un balayage de securite (30 s) ; les reveils
   viennent de `procevents` (WMI pour les processus, hooks WinEvent pour les
-  fenetres, souscrits seulement si une regle filtre sur un titre). Les reveils
-  passent par `wakeCh`, sont filtres par nom de processus contre l'index, puis
+  fenetres, souscrits seulement si une regle filtre sur un titre). Le filtrage
+  se fait a la source : les criteres des regles actives sont transmis dans
+  `EventOptions` (noms de processus injectes dans la requete WQL, criteres de
+  titre confrontes dans le rappel du hook, qui ne reveille que sur transition
+  d'une fenetre vers ou hors des criteres, ensemble amorce par EnumWindows a
+  la souscription). Un bureau au repos ne reveille donc jamais le moteur. Les
+  reveils passent par `wakeCh`, sont refiltres par nom contre l'index, puis
   anti-rafale de 250 ms avant le tick. Echec de souscription = retour
   silencieux a la scrutation (le mode evenements est une optimisation, jamais
   une condition de fonctionnement). La souscription est reconciliee a chaque
@@ -178,6 +183,16 @@ Rencontre dans le rappel WinEvent de `procevents`.
 **`NextEvent` (WMI) signale son depassement de delai par une erreur.** Elle se
 reconnait a la duree de l'appel plutot qu'au HRESULT exact, que la couche
 d'automation ne restitue pas fidelement. Voir `watchWMI`.
+
+**Deux `ExecNotificationQuery` simultanes depuis deux threads MTA frais
+peuvent s'interbloquer** (negociation de securite COM au premier proxy) : la
+seconde souscription ne rend jamais la main. Etablir les ecoutes
+sequentiellement. Reunir creation et disparition en une seule requete
+`__InstanceOperationEvent` avec predicat `__Class` ne marche pas non plus : la
+souscription est acceptee puis ne livre aucun evenement. Enfin, les
+souscriptions WITHIN comptent dans un quota par utilisateur ("violation de
+quota" a la souscription) : les instances tuees liberent leur part avec
+plusieurs minutes de retard, ce qui piege les tests repetes.
 
 **`cmd.Wait()` attend la fermeture des tuyaux de sortie, pas seulement la fin
 du processus.** Un script qui lance un programme resident (`start /B`) lui

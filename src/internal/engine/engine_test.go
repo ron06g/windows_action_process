@@ -551,8 +551,11 @@ func TestReconcileEventsFollowsConfig(t *testing.T) {
 	if len(src.subscribes) != 1 {
 		t.Fatalf("%d souscription(s), attendu 1", len(src.subscribes))
 	}
-	if src.subscribes[0].Windows {
-		t.Fatal("aucune regle ne filtre sur un titre : la souscription fenetres est inutile")
+	if got := src.subscribes[0].ProcessNames; len(got) != 1 || got[0] != "game.exe" {
+		t.Fatalf("noms transmis a la source = %v, attendu [game.exe]", got)
+	}
+	if len(src.subscribes[0].WindowTitles) != 0 {
+		t.Fatal("aucune regle ne filtre sur un titre : aucun critere ne doit etre transmis")
 	}
 	if h.engine.tickerInterval() != rescanInterval {
 		t.Fatalf("ticker = %s, attendu le balayage de securite %s", h.engine.tickerInterval(), rescanInterval)
@@ -571,8 +574,11 @@ func TestReconcileEventsFollowsConfig(t *testing.T) {
 	next.DetectionMode = config.DetectEvents
 	h.engine.applyConfig(next, false)
 	h.engine.reconcileEvents()
-	if len(src.subscribes) != 2 || !src.subscribes[1].Windows {
-		t.Fatalf("souscriptions = %+v, la seconde devait couvrir les fenetres", src.subscribes)
+	if len(src.subscribes) != 2 {
+		t.Fatalf("%d souscription(s), attendu 2", len(src.subscribes))
+	}
+	if got := src.subscribes[1].WindowTitles; len(got) != 1 || got[0] != "rapport" {
+		t.Fatalf("criteres de titre transmis = %v, attendu [rapport]", got)
 	}
 	if src.unsubscribes != 1 {
 		t.Fatalf("l'ancienne souscription devait etre resiliee, %d resiliation(s)", src.unsubscribes)
@@ -634,6 +640,35 @@ func TestWakeRelevantFiltersOnWatchedNames(t *testing.T) {
 		if got := h.engine.wakeRelevant(name); got != want {
 			t.Fatalf("wakeRelevant(%q) = %v, attendu %v", name, got, want)
 		}
+	}
+}
+
+func TestEventOptionsExcludeDisabledRules(t *testing.T) {
+	enabled := watcher()
+	disabled := watcher()
+	disabled.ID = "rule-002"
+	disabled.ProcessName = "autre.exe"
+	disabled.WindowTitle = "rapport"
+	disabled.Enabled = false
+
+	h := newHarness(t, baseConfig(enabled, disabled))
+
+	opts := h.engine.eventOptions()
+	if len(opts.ProcessNames) != 1 || opts.ProcessNames[0] != "game.exe" {
+		t.Fatalf("noms = %v, la regle desactivee ne doit pas y figurer", opts.ProcessNames)
+	}
+	if len(opts.WindowTitles) != 0 {
+		t.Fatalf("titres = %v, la regle desactivee ne doit pas y figurer", opts.WindowTitles)
+	}
+
+	// Un nom sans extension est indexe sous ses deux formes : la source doit
+	// les recevoir toutes les deux.
+	short := watcher()
+	short.ProcessName = "game"
+	h.engine.applyConfig(baseConfig(short), false)
+	opts = h.engine.eventOptions()
+	if len(opts.ProcessNames) != 2 || opts.ProcessNames[0] != "game" || opts.ProcessNames[1] != "game.exe" {
+		t.Fatalf("noms = %v, attendu [game game.exe]", opts.ProcessNames)
 	}
 }
 

@@ -125,9 +125,14 @@ machine rend le meme service (demarrage pour tous) sans ces sacrifices.
   fixe, reglable au curseur de 0,5 a 5 secondes. Comportement historique.
 * **Evenements Windows** (recommande) : ProcWatch souscrit aupres du systeme
   (WMI pour les processus ; hooks WinEvent pour les fenetres, uniquement si une
-  regle filtre sur un titre) et ne travaille qu'aux changements. Au repos, la
-  consommation processeur est nulle. Un balayage complet de controle reste
-  effectue toutes les 30 secondes pour rattraper un evenement manque.
+  regle filtre sur un titre) et ne travaille qu'aux changements. Les criteres
+  des regles sont pousses jusque dans la souscription : la requete WMI ne
+  livre que les processus surveilles, et les evenements de fenetres ne
+  reveillent ProcWatch que lorsqu'une fenetre se met a correspondre a un titre
+  surveille ou cesse d'y correspondre. Le bruit ambiant du bureau (autres
+  applications, titres qui defilent) ne coute rien : au repos, la consommation
+  processeur est nulle. Un balayage complet de controle reste effectue toutes
+  les 30 secondes pour rattraper un evenement manque.
 
 Dans les deux modes, l'inventaire complet du demarrage, les scripts
 d'initialisation et les criteres de detection (nom, titre de fenetre, filtre

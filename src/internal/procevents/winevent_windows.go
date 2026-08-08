@@ -5,19 +5,24 @@ package procevents
 import (
 	"fmt"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"procwatch/internal/proc"
 )
 
 var (
-	user32                 = windows.NewLazySystemDLL("user32.dll")
-	procSetWinEventHook    = user32.NewProc("SetWinEventHook")
-	procUnhookWinEvent     = user32.NewProc("UnhookWinEvent")
-	procGetMessageW        = user32.NewProc("GetMessageW")
-	procPeekMessageW       = user32.NewProc("PeekMessageW")
-	procPostThreadMessageW = user32.NewProc("PostThreadMessageW")
+	user32                   = windows.NewLazySystemDLL("user32.dll")
+	procSetWinEventHook      = user32.NewProc("SetWinEventHook")
+	procUnhookWinEvent       = user32.NewProc("UnhookWinEvent")
+	procGetMessageW          = user32.NewProc("GetMessageW")
+	procPeekMessageW         = user32.NewProc("PeekMessageW")
+	procPostThreadMessageW   = user32.NewProc("PostThreadMessageW")
+	procGetWindowTextW       = user32.NewProc("GetWindowTextW")
+	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
 )
 
 const (
@@ -44,24 +49,80 @@ type winMsg struct {
 	pt      [2]int32
 }
 
-// hookSession relie le rappel, partage par tout le processus, a la
-// souscription courante.
+// hookSession relie les rappels, partages par tout le processus, a la
+// souscription courante. Elle porte les criteres de titre des regles et
+// l'ensemble des fenetres qui y correspondent actuellement : le moteur n'est
+// reveille que lorsqu'une fenetre entre dans cet ensemble ou en sort, jamais
+// pour le bruit ambiant du bureau (fenetres etrangeres, titres qui defilent).
 type hookSession struct {
-	wake func(string)
+	wake    func(string)
+	filters []proc.TextFilter
+
+	// mu protege tracked : pendant un bref recouvrement de souscriptions,
+	// l'ancien thread de hooks et le nouveau peuvent invoquer le rappel.
+	mu      sync.Mutex
+	tracked map[uintptr]struct{}
+}
+
+func (s *hookSession) matchesTitle(title string) bool {
+	if title == "" {
+		return false
+	}
+	for _, f := range s.filters {
+		if f.Matches(title) {
+			return true
+		}
+	}
+	return false
+}
+
+// track ajoute une fenetre a l'ensemble et indique si elle n'y etait pas.
+func (s *hookSession) track(hwnd uintptr) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.tracked[hwnd]; ok {
+		return false
+	}
+	s.tracked[hwnd] = struct{}{}
+	return true
+}
+
+// untrack retire une fenetre de l'ensemble et indique si elle y etait.
+func (s *hookSession) untrack(hwnd uintptr) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.tracked[hwnd]; !ok {
+		return false
+	}
+	delete(s.tracked, hwnd)
+	return true
 }
 
 // hookTarget est la souscription active. Le rappel lit ce pointeur depuis le
 // thread des hooks pendant que le moteur peut resilier : acces atomique.
 var hookTarget atomic.Pointer[hookSession]
 
-// winEventCallback est l'unique tremplin du processus : windows.NewCallback
-// alloue une structure jamais liberee, en creer un par souscription epuiserait
-// le quota.
+// winEventCallback et enumCallback sont les uniques tremplins du processus :
+// windows.NewCallback alloue une structure jamais liberee, en creer un par
+// souscription epuiserait le quota.
 var winEventCallback = windows.NewCallback(onWinEvent)
+var enumCallback = windows.NewCallback(onEnumWindow)
 
-// onWinEvent recoit les evenements d'accessibilite. Il ne fait que filtrer le
-// bruit evident (objets non-fenetres, changements de nom de fenetres cachees)
-// puis reveille le moteur : l'anti-rafale de la boucle absorbe le reste.
+// enumTarget recoit les fenetres deja presentes lors de l'amorcage d'une
+// souscription. Protege par enumMu, utilise uniquement pendant EnumWindows.
+var (
+	enumMu     sync.Mutex
+	enumTarget *hookSession
+)
+
+// onWinEvent recoit les evenements d'accessibilite. Il filtre le bruit puis
+// ne reveille le moteur que sur une transition : une fenetre dont le titre se
+// met a correspondre a une regle, ou une fenetre suivie qui disparait ou dont
+// le titre cesse de correspondre.
+//
+// Cas limite assume : une fenetre qui passerait directement d'un critere de
+// titre a un autre reste dans l'ensemble sans reveil ; le balayage de
+// securite du moteur rattrape cette double transition, rarissime.
 func onWinEvent(hook, event, hwnd, idObject, idChild, thread, tstamp uintptr) uintptr {
 	_ = hook
 	_ = thread
@@ -82,18 +143,69 @@ func onWinEvent(hook, event, hwnd, idObject, idChild, thread, tstamp uintptr) ui
 	if s == nil {
 		return 0
 	}
-	if uint32(event) == eventObjectNameChange && !windows.IsWindowVisible(windows.HWND(hwnd)) {
-		return 0
+
+	switch uint32(event) {
+	case eventObjectShow, eventObjectNameChange:
+		if !windows.IsWindowVisible(windows.HWND(hwnd)) {
+			if s.untrack(hwnd) {
+				s.wake("")
+			}
+			return 0
+		}
+		if s.matchesTitle(windowTitle(hwnd)) {
+			if s.track(hwnd) {
+				s.wake("")
+			}
+		} else if s.untrack(hwnd) {
+			s.wake("")
+		}
+	case eventObjectDestroy, eventObjectHide:
+		if s.untrack(hwnd) {
+			s.wake("")
+		}
 	}
-	s.wake("")
 	return 0
+}
+
+// onEnumWindow amorce l'ensemble des fenetres suivies avec celles qui
+// correspondent deja aux criteres au moment de la souscription : sans cela,
+// la disparition d'une fenetre anterieure a la souscription passerait
+// inapercue jusqu'au balayage de securite.
+func onEnumWindow(hwnd windows.HWND, _ uintptr) uintptr {
+	s := enumTarget
+	if s == nil {
+		return 1
+	}
+	if !windows.IsWindowVisible(hwnd) {
+		return 1
+	}
+	if s.matchesTitle(windowTitle(uintptr(hwnd))) {
+		s.track(uintptr(hwnd))
+	}
+	return 1
+}
+
+// windowTitle retourne le titre d'une fenetre. Pour une fenetre d'un autre
+// processus, GetWindowText lit le titre en cache sans envoyer de message :
+// l'appel est sans danger depuis le rappel du hook.
+func windowTitle(hwnd uintptr) string {
+	length, _, _ := procGetWindowTextLengthW.Call(hwnd)
+	if length == 0 {
+		return ""
+	}
+	buf := make([]uint16, length+1)
+	copied, _, _ := procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if copied == 0 {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:copied])
 }
 
 // startWinEventHooks installe les hooks de fenetres sur un thread dedie qui
 // pompe les messages (exigence de WINEVENT_OUTOFCONTEXT). L'erreur retournee
 // est celle de l'installation ; la vie du thread s'arrete a la fermeture de
 // stop.
-func startWinEventHooks(stop <-chan struct{}, wake func(string)) error {
+func startWinEventHooks(stop <-chan struct{}, filters []proc.TextFilter, wake func(string)) error {
 	ready := make(chan error, 1)
 
 	go func() {
@@ -101,7 +213,11 @@ func startWinEventHooks(stop <-chan struct{}, wake func(string)) error {
 		// retires depuis le thread qui les a poses.
 		runtime.LockOSThread()
 
-		session := &hookSession{wake: wake}
+		session := &hookSession{
+			wake:    wake,
+			filters: filters,
+			tracked: map[uintptr]struct{}{},
+		}
 		hookTarget.Store(session)
 		// La resiliation ne doit pas ecraser une souscription plus recente :
 		// echange conditionnel.
@@ -140,6 +256,15 @@ func startWinEventHooks(stop <-chan struct{}, wake func(string)) error {
 			return
 		}
 		defer unhookAll()
+
+		// Amorcage : les fenetres deja conformes entrent dans l'ensemble.
+		// Les hooks sont deja poses, un evenement simultane sera simplement
+		// traite une fois la pompe demarree.
+		enumMu.Lock()
+		enumTarget = session
+		_ = windows.EnumWindows(enumCallback, nil)
+		enumTarget = nil
+		enumMu.Unlock()
 
 		// PeekMessage force la creation de la file de messages du thread :
 		// sans elle, PostThreadMessage echouerait et l'arret serait impossible.

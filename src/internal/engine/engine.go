@@ -16,6 +16,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -485,8 +486,8 @@ func (e *Engine) reconcileEvents() {
 		return
 	}
 
-	opts := EventOptions{Windows: e.needsWindowTitles()}
-	if e.eventsActive && opts == e.eventOpts {
+	opts := e.eventOptions()
+	if e.eventsActive && opts.equal(e.eventOpts) {
 		return
 	}
 
@@ -498,7 +499,31 @@ func (e *Engine) reconcileEvents() {
 	e.eventsActive = true
 	e.eventOpts = opts
 	e.log.Info("souscription aux evenements systeme active",
-		"fenetres", opts.Windows, "balayage_de_securite", rescanInterval.String())
+		"processus", len(opts.ProcessNames),
+		"titres", len(opts.WindowTitles),
+		"balayage_de_securite", rescanInterval.String())
+}
+
+// eventOptions construit la couverture demandee a la source a partir des
+// regles actives : les criteres eux-memes sont transmis pour que le filtrage
+// ait lieu au plus pres du systeme. Les listes sont triees et dedoublonnees
+// afin que la comparaison d'un rechargement a l'autre soit fiable.
+func (e *Engine) eventOptions() EventOptions {
+	var opts EventOptions
+	for _, st := range e.order {
+		if !st.cfg.Enabled || st.matcher == nil {
+			continue
+		}
+		opts.ProcessNames = append(opts.ProcessNames, st.matcher.Names()...)
+		if st.matcher.NeedsWindowTitle() {
+			opts.WindowTitles = append(opts.WindowTitles, strings.TrimSpace(st.cfg.WindowTitle))
+		}
+	}
+	slices.Sort(opts.ProcessNames)
+	opts.ProcessNames = slices.Compact(opts.ProcessNames)
+	slices.Sort(opts.WindowTitles)
+	opts.WindowTitles = slices.Compact(opts.WindowTitles)
+	return opts
 }
 
 // dropEvents resilie la souscription courante, si elle existe.
