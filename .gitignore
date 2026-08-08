@@ -1,0 +1,18 @@
+# Sortie de compilation
+/build/
+
+# Ressources Windows generees par rsrc (icone + manifeste)
+*.syso
+
+# Configuration et journaux locaux (ne jamais versionner)
+/config.json
+/config.json.bak
+*.log
+*.log.[0-9]
+
+# Binaires
+*.exe
+
+# Divers
+.DS_Store
+Thumbs.db

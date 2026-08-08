@@ -1,0 +1,33 @@
+{
+  "poll_interval_seconds": 2,
+  "notifications_enabled": true,
+  "monitoring_enabled": true,
+  "init_delay_seconds": 10,
+  "fire_on_initial_state": false,
+  "hide_script_windows": true,
+  "script_timeout_seconds": 0,
+  "log_level": "info",
+  "watchers": [
+    {
+      "id": "rule-001",
+      "name": "Steam Big Picture TV Switch",
+      "process_name": "steam.exe",
+      "cmd_filter": "-bigpicture",
+      "init_script": "",
+      "start_script": "C:\\Tools\\DisplaySwitch\\tv_on.bat",
+      "stop_script": "C:\\Tools\\DisplaySwitch\\tv_off.bat",
+      "enabled": true
+    },
+    {
+      "id": "rule-002",
+      "name": "VPN professionnel",
+      "process_name": "openvpn-gui.exe",
+      "cmd_filter": "",
+      "init_script": "C:\\Tools\\VPN\\connect.bat",
+      "start_script": "",
+      "stop_script": "C:\\Tools\\VPN\\notify_down.bat",
+      "init_delay_seconds": 15,
+      "enabled": false
+    }
+  ]
+}

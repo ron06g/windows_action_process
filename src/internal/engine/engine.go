@@ -1,0 +1,588 @@
+// Package engine contient le moteur de surveillance : une boucle unique,
+// pilotee par un ticker, qui compare l'inventaire des processus a la
+// configuration et declenche les scripts sur transition d'etat.
+//
+// Regles de conception :
+//   - une seule goroutine detient l'etat des regles ; toutes les commandes
+//     exterieures passent par un canal, ce qui elimine les verrous sur le
+//     chemin critique ;
+//   - aucun appel bloquant dans la boucle : l'execution des scripts est
+//     deleguee a l'executeur, qui rend la main immediatement ;
+//   - l'inventaire et l'execution sont derriere des interfaces, ce qui rend le
+//     moteur testable sans Windows.
+package engine
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"procwatch/internal/config"
+	"procwatch/internal/executor"
+	"procwatch/internal/proc"
+)
+
+// ScriptRunner est la capacite d'execution attendue par le moteur.
+// *executor.Runner la satisfait.
+type ScriptRunner interface {
+	Run(ctx context.Context, spec executor.Spec)
+}
+
+// Notifier affiche une bulle d'information a l'utilisateur.
+type Notifier interface {
+	Notify(title, message string)
+}
+
+// Deps regroupe les dependances injectees au moteur.
+type Deps struct {
+	Prober   proc.Prober
+	Runner   ScriptRunner
+	Log      *slog.Logger
+	Notifier Notifier
+	// Now permet de simuler l'horloge dans les tests (nil = time.Now).
+	Now func() time.Time
+}
+
+// Engine est le moteur de surveillance.
+type Engine struct {
+	prober proc.Prober
+	runner ScriptRunner
+	log    *slog.Logger
+	now    func() time.Time
+
+	// Etat detenu exclusivement par la goroutine de boucle.
+	cfg    config.Config
+	order  []*watcherState
+	byID   map[string]*watcherState
+	index  map[string][]*watcherState
+	lastListError string
+
+	enabled atomic.Bool
+	started atomic.Bool
+
+	mu       sync.RWMutex
+	notifier Notifier
+	snapshot Snapshot
+	onChange func(Snapshot)
+
+	cmdCh  chan command
+	stopCh chan struct{}
+	doneCh chan struct{}
+
+	startOnce sync.Once
+	stopOnce  sync.Once
+}
+
+// watcherState est l'etat interne d'une regle. Il n'est jamais serialise :
+// la configuration reste une donnee pure.
+type watcherState struct {
+	cfg      config.Watcher
+	matcher  *proc.Matcher
+	matchErr string
+
+	// primed passe a true apres le premier cycle : le moteur photographie
+	// l'etat courant sans rien declencher.
+	primed bool
+	// running memorise la presence du processus au cycle precedent.
+	running bool
+	// matches est le nombre d'instances detectees au dernier cycle.
+	matches int
+
+	// initPending indique que la fenetre d'initialisation est encore ouverte.
+	initPending  bool
+	initDeadline time.Time
+
+	lastEvent  string
+	lastChange time.Time
+}
+
+type cmdKind int
+
+const (
+	cmdSetConfig cmdKind = iota
+	cmdTick
+	cmdFire
+)
+
+type command struct {
+	kind      cmdKind
+	cfg       config.Config
+	watcherID string
+	event     EventKind
+	done      chan struct{}
+}
+
+// New construit un moteur arrete.
+func New(deps Deps) *Engine {
+	log := deps.Log
+	if log == nil {
+		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	nowFn := deps.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return &Engine{
+		prober:   deps.Prober,
+		runner:   deps.Runner,
+		log:      log,
+		now:      nowFn,
+		notifier: deps.Notifier,
+		byID:     map[string]*watcherState{},
+		index:    map[string][]*watcherState{},
+		cmdCh:    make(chan command),
+		stopCh:   make(chan struct{}),
+		doneCh:   make(chan struct{}),
+	}
+}
+
+// SetNotifier branche l'afficheur de notifications. Appelable a tout moment :
+// l'interface graphique n'existe pas encore a la construction du moteur.
+func (e *Engine) SetNotifier(n Notifier) {
+	e.mu.Lock()
+	e.notifier = n
+	e.mu.Unlock()
+}
+
+// OnChange enregistre l'observateur appele apres chaque cycle. Il est invoque
+// depuis la goroutine du moteur : une interface graphique doit y republier le
+// travail vers son propre fil (walk.Synchronize).
+func (e *Engine) OnChange(fn func(Snapshot)) {
+	e.mu.Lock()
+	e.onChange = fn
+	e.mu.Unlock()
+}
+
+// Start demarre la boucle de surveillance et arme les fenetres
+// d'initialisation. Les appels suivants sont sans effet.
+func (e *Engine) Start(cfg config.Config) {
+	e.startOnce.Do(func() {
+		e.started.Store(true)
+		go e.loop(cfg)
+	})
+}
+
+// Stop arrete la boucle et attend sa terminaison. Les scripts deja lances ne
+// sont pas interrompus. Sans effet si le moteur n'a jamais demarre.
+func (e *Engine) Stop() {
+	if !e.started.Load() {
+		return
+	}
+	e.stopOnce.Do(func() {
+		close(e.stopCh)
+	})
+	<-e.doneCh
+}
+
+// SetConfig applique une nouvelle configuration a chaud.
+func (e *Engine) SetConfig(cfg config.Config) {
+	e.send(command{kind: cmdSetConfig, cfg: cfg.Clone()})
+}
+
+// TickNow force un cycle de verification immediat.
+func (e *Engine) TickNow() {
+	e.send(command{kind: cmdTick})
+}
+
+// Fire declenche manuellement le script d'une regle (menu "executer
+// maintenant"), sans modifier l'etat de detection.
+func (e *Engine) Fire(watcherID string, event EventKind) {
+	e.send(command{kind: cmdFire, watcherID: watcherID, event: event})
+}
+
+// Enabled indique si la surveillance globale est active.
+func (e *Engine) Enabled() bool { return e.enabled.Load() }
+
+// Snapshot retourne le dernier etat publie.
+func (e *Engine) Snapshot() Snapshot {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	s := e.snapshot
+	s.Statuses = append([]Status(nil), e.snapshot.Statuses...)
+	return s
+}
+
+// send transmet une commande a la boucle, sans blocage si le moteur est arrete.
+func (e *Engine) send(c command) {
+	if !e.started.Load() {
+		return
+	}
+	select {
+	case e.cmdCh <- c:
+	case <-e.stopCh:
+	case <-e.doneCh:
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Boucle principale
+// ---------------------------------------------------------------------------
+
+func (e *Engine) loop(initial config.Config) {
+	defer close(e.doneCh)
+
+	e.applyConfig(initial, true)
+	e.log.Info("moteur demarre",
+		"regles", len(e.order),
+		"intervalle", e.pollInterval().String(),
+		"surveillance", e.enabled.Load())
+
+	ticker := time.NewTicker(e.pollInterval())
+	defer ticker.Stop()
+
+	// Premier cycle immediat : photographie de l'etat courant.
+	e.tick()
+
+	var initTimer *time.Timer
+	var initC <-chan time.Time
+	rearmInit := func() {
+		if initTimer != nil {
+			initTimer.Stop()
+			initTimer = nil
+			initC = nil
+		}
+		deadline, ok := e.earliestInitDeadline()
+		if !ok {
+			return
+		}
+		d := deadline.Sub(e.now())
+		if d < 0 {
+			d = 0
+		}
+		initTimer = time.NewTimer(d)
+		initC = initTimer.C
+	}
+	rearmInit()
+	defer func() {
+		if initTimer != nil {
+			initTimer.Stop()
+		}
+	}()
+
+	for {
+		select {
+		case <-e.stopCh:
+			e.log.Info("moteur arrete")
+			return
+
+		case <-ticker.C:
+			e.tick()
+			rearmInit()
+
+		case <-initC:
+			// Echeance d'une fenetre d'initialisation : un cycle supplementaire
+			// est declenche meme si l'intervalle de scrutation est long.
+			e.tick()
+			rearmInit()
+
+		case c := <-e.cmdCh:
+			switch c.kind {
+			case cmdSetConfig:
+				previous := e.pollInterval()
+				e.applyConfig(c.cfg, false)
+				if e.pollInterval() != previous {
+					ticker.Reset(e.pollInterval())
+					e.log.Info("intervalle de scrutation modifie", "intervalle", e.pollInterval().String())
+				}
+				e.tick()
+				rearmInit()
+
+			case cmdTick:
+				e.tick()
+				rearmInit()
+
+			case cmdFire:
+				if st, ok := e.byID[c.watcherID]; ok {
+					e.fire(st, c.event, e.now(), true)
+				}
+			}
+			if c.done != nil {
+				close(c.done)
+			}
+		}
+	}
+}
+
+// applyConfig reconstruit l'etat interne a partir d'une configuration.
+//
+// L'etat de detection d'une regle est conserve tant que ses criteres
+// (processus + filtre) sont inchanges : modifier un chemin de script ne doit
+// pas provoquer de faux declenchement. Toute autre situation repart d'un cycle
+// de photographie silencieux.
+func (e *Engine) applyConfig(cfg config.Config, initialStart bool) {
+	previous := e.byID
+	wasEnabled := e.enabled.Load()
+
+	e.cfg = cfg
+	e.enabled.Store(cfg.MonitoringEnabled)
+	resyncAll := !wasEnabled && cfg.MonitoringEnabled
+
+	e.order = make([]*watcherState, 0, len(cfg.Watchers))
+	e.byID = make(map[string]*watcherState, len(cfg.Watchers))
+	e.index = make(map[string][]*watcherState, len(cfg.Watchers))
+
+	now := e.now()
+
+	for _, w := range cfg.Watchers {
+		st := &watcherState{cfg: w}
+
+		matcher, err := proc.NewMatcher(w.ProcessName, w.CmdFilter)
+		if err != nil {
+			st.matchErr = err.Error()
+			e.log.Warn("regle ignoree : critere invalide",
+				"regle", w.Name, "processus", w.ProcessName, "filtre", w.CmdFilter, "erreur", err)
+		} else {
+			st.matcher = matcher
+		}
+
+		if old, ok := previous[w.ID]; ok {
+			sameTarget := old.cfg.ProcessName == w.ProcessName && old.cfg.CmdFilter == w.CmdFilter
+			enabledUnchanged := old.cfg.Enabled == w.Enabled
+			if sameTarget && enabledUnchanged && !resyncAll {
+				st.primed = old.primed
+				st.running = old.running
+				st.matches = old.matches
+				st.lastEvent = old.lastEvent
+				st.lastChange = old.lastChange
+			}
+			// La fenetre d'initialisation n'est jamais reouverte par un
+			// rechargement : elle n'a de sens qu'au demarrage du logiciel.
+			st.initPending = old.initPending
+			st.initDeadline = old.initDeadline
+		} else if initialStart && strings.TrimSpace(w.InitScript) != "" && w.Enabled {
+			st.initPending = true
+			st.initDeadline = now.Add(cfg.InitDelayFor(w))
+		}
+
+		e.order = append(e.order, st)
+		e.byID[w.ID] = st
+		if st.matcher != nil {
+			for _, key := range st.matcher.Names() {
+				e.index[key] = append(e.index[key], st)
+			}
+		}
+	}
+
+	if initialStart {
+		for _, st := range e.order {
+			if st.initPending {
+				e.log.Info("fenetre d'initialisation armee",
+					"regle", st.cfg.Name,
+					"delai", cfg.InitDelayFor(st.cfg).String())
+			}
+		}
+	}
+}
+
+// pollInterval retourne la periode de scrutation effective. La borne basse
+// protege time.NewTicker, qui panique pour une duree nulle ou negative : une
+// configuration ecrite a la main ne doit jamais pouvoir faire tomber
+// l'application.
+func (e *Engine) pollInterval() time.Duration {
+	if d := e.cfg.PollInterval(); d >= time.Second {
+		return d
+	}
+	return config.DefaultPollIntervalSeconds * time.Second
+}
+
+// earliestInitDeadline retourne la plus proche echeance d'initialisation.
+func (e *Engine) earliestInitDeadline() (time.Time, bool) {
+	var best time.Time
+	found := false
+	for _, st := range e.order {
+		if !st.initPending {
+			continue
+		}
+		if !found || st.initDeadline.Before(best) {
+			best = st.initDeadline
+			found = true
+		}
+	}
+	return best, found
+}
+
+// tick execute un cycle complet de verification.
+func (e *Engine) tick() {
+	if !e.enabled.Load() {
+		e.publish()
+		return
+	}
+
+	now := e.now()
+
+	processes, err := e.prober.List()
+	if err != nil {
+		e.lastListError = err.Error()
+		e.log.Error("inventaire des processus impossible", "erreur", err)
+		e.publish()
+		return
+	}
+	e.lastListError = ""
+
+	for _, st := range e.order {
+		st.matches = 0
+	}
+
+	for _, p := range processes {
+		candidates := e.index[proc.NormalizeName(p.Name)]
+		if len(candidates) == 0 {
+			continue
+		}
+		for _, st := range candidates {
+			if !st.cfg.Enabled || st.matcher == nil {
+				continue
+			}
+			if st.matcher.NeedsCmdline() {
+				// Une ligne de commande illisible (processus systeme ou
+				// appartenant a un autre utilisateur) ne fait pas echouer le
+				// cycle : la regle est simplement consideree non satisfaite.
+				line, _ := e.prober.Cmdline(p.PID)
+				if !st.matcher.MatchesCmdline(line) {
+					continue
+				}
+			}
+			st.matches++
+		}
+	}
+
+	for _, st := range e.order {
+		e.evaluate(st, now)
+	}
+
+	e.publish()
+}
+
+// evaluate applique la machine a etats d'une regle.
+func (e *Engine) evaluate(st *watcherState, now time.Time) {
+	if !st.cfg.Enabled || st.matcher == nil {
+		return
+	}
+
+	matched := st.matches > 0
+
+	switch {
+	case !st.primed:
+		// Premier cycle : on enregistre l'etat sans rien declencher, sauf si
+		// l'utilisateur a explicitement demande le contraire.
+		st.primed = true
+		st.running = matched
+		if matched {
+			st.initPending = false
+			if e.cfg.FireOnInitialState {
+				e.fire(st, EventStart, now, false)
+			} else {
+				e.log.Debug("processus deja present au demarrage",
+					"regle", st.cfg.Name, "instances", st.matches)
+			}
+		}
+
+	case matched && !st.running:
+		st.running = true
+		st.initPending = false
+		e.fire(st, EventStart, now, false)
+
+	case !matched && st.running:
+		st.running = false
+		e.fire(st, EventStop, now, false)
+	}
+
+	// Fenetre d'initialisation : le processus ne s'est pas manifeste dans le
+	// delai imparti apres le demarrage de ProcWatch.
+	if st.initPending && !st.running && !now.Before(st.initDeadline) {
+		st.initPending = false
+		e.fire(st, EventInit, now, false)
+	}
+}
+
+// fire declenche le script correspondant a une transition.
+func (e *Engine) fire(st *watcherState, kind EventKind, now time.Time, manual bool) {
+	st.lastEvent = kind.String()
+	st.lastChange = now
+
+	script := strings.TrimSpace(kind.ScriptOf(st.cfg))
+	if script == "" {
+		e.log.Debug("transition sans script associe",
+			"regle", st.cfg.Name, "evenement", kind.String())
+		return
+	}
+
+	e.log.Info("declenchement",
+		"regle", st.cfg.Name,
+		"evenement", kind.String(),
+		"processus", st.cfg.ProcessBaseName(),
+		"instances", st.matches,
+		"script", script,
+		"manuel", manual)
+
+	if e.runner != nil {
+		e.runner.Run(context.Background(), executor.Spec{
+			Key:        st.cfg.ID,
+			Label:      st.cfg.Name + " / " + kind.String(),
+			Command:    script,
+			Timeout:    e.cfg.ScriptTimeout(),
+			HideWindow: e.cfg.HideScriptWindows,
+		})
+	}
+
+	e.notify(st, kind)
+}
+
+func (e *Engine) notify(st *watcherState, kind EventKind) {
+	if !e.cfg.NotificationsEnabled {
+		return
+	}
+	e.mu.RLock()
+	n := e.notifier
+	e.mu.RUnlock()
+	if n == nil {
+		return
+	}
+
+	var message string
+	switch kind {
+	case EventInit:
+		message = st.cfg.ProcessBaseName() + " absent au demarrage : script d'initialisation lance."
+	case EventStart:
+		message = st.cfg.ProcessBaseName() + " detecte : script de demarrage lance."
+	case EventStop:
+		message = st.cfg.ProcessBaseName() + " termine : script d'arret lance."
+	}
+	n.Notify(st.cfg.Name, message)
+}
+
+// publish met a disposition l'etat courant pour l'interface graphique.
+func (e *Engine) publish() {
+	snap := Snapshot{
+		Enabled:   e.enabled.Load(),
+		At:        e.now(),
+		ListError: e.lastListError,
+		Statuses:  make([]Status, 0, len(e.order)),
+	}
+	for _, st := range e.order {
+		snap.Statuses = append(snap.Statuses, Status{
+			ID:          st.cfg.ID,
+			Name:        st.cfg.Name,
+			Process:     st.cfg.ProcessBaseName(),
+			Enabled:     st.cfg.Enabled,
+			Running:     st.running,
+			Matches:     st.matches,
+			InitPending: st.initPending,
+			LastEvent:   st.lastEvent,
+			LastChange:  st.lastChange,
+			Error:       st.matchErr,
+		})
+	}
+
+	e.mu.Lock()
+	e.snapshot = snap
+	fn := e.onChange
+	e.mu.Unlock()
+
+	if fn != nil {
+		fn(snap)
+	}
+}

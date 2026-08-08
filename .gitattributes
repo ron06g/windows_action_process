@@ -1,0 +1,20 @@
+# Les fichiers de commandes Windows DOIVENT conserver des fins de ligne CRLF :
+# avec des fins de ligne Unix, cmd.exe ne retrouve plus les etiquettes "goto"
+# et le script de compilation echoue de facon incomprehensible.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# Sources et documentation : fins de ligne Unix.
+*.go        text eol=lf
+*.md        text eol=lf
+*.json      text eol=lf
+*.mod       text eol=lf
+*.sum       text eol=lf
+*.manifest  text eol=lf
+
+# Binaires
+*.ico   binary
+*.png   binary
+*.syso  binary
+*.exe   binary

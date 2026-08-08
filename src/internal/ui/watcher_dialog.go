@@ -1,0 +1,234 @@
+//go:build windows
+
+package ui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/lxn/walk"
+	. "github.com/lxn/walk/declarative"
+
+	"procwatch/internal/config"
+	"procwatch/internal/executor"
+	"procwatch/internal/proc"
+)
+
+// testTimeout borne l'execution declenchee par le bouton "Tester".
+const testTimeout = 60 * time.Second
+
+// runWatcherDialog affiche le formulaire de creation ou de modification d'une
+// regle. Le second retour indique si l'utilisateur a valide.
+//
+// La fenetre ne touche pas au magasin de configuration : elle produit une
+// valeur, l'appelant decide de l'enregistrer. Cette separation permet de
+// reutiliser le formulaire depuis le gestionnaire de regles.
+func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bool) (config.Watcher, bool) {
+	var (
+		dlg       *walk.Dialog
+		nameLE    *walk.LineEdit
+		procLE    *walk.LineEdit
+		filterLE  *walk.LineEdit
+		initLE    *walk.LineEdit
+		startLE   *walk.LineEdit
+		stopLE    *walk.LineEdit
+		delayNE   *walk.NumberEdit
+		enabledCB *walk.CheckBox
+		hintLB    *walk.Label
+		acceptPB  *walk.PushButton
+		cancelPB  *walk.PushButton
+	)
+
+	result := in
+	accepted := false
+
+	title := "Modifier le suivi"
+	if isNew {
+		title = "Ajouter un suivi"
+	}
+
+	// Les widgets n'existent pas encore : les gestionnaires passent par un
+	// accesseur, evalue au moment du clic.
+	browse := func(get func() *walk.LineEdit, caption string) func() {
+		return func() {
+			le := get()
+			if path, ok := browseScript(dlg, caption, le.Text()); ok {
+				_ = le.SetText(path)
+			}
+		}
+	}
+	test := func(get func() *walk.LineEdit, label string) func() {
+		return func() {
+			testScript(owner, d, in, get().Text(), label)
+		}
+	}
+
+	pickProcess := func() {
+		choice, ok := runProcessPicker(dlg, d)
+		if !ok {
+			return
+		}
+		_ = procLE.SetText(choice.Name)
+		if choice.Cmdline != "" && hintLB != nil {
+			_ = hintLB.SetText("Observe : " + truncate(choice.Cmdline, 100))
+		}
+	}
+
+	save := func() {
+		w := in
+		w.Name = strings.TrimSpace(nameLE.Text())
+		w.ProcessName = strings.TrimSpace(procLE.Text())
+		w.CmdFilter = strings.TrimSpace(filterLE.Text())
+		w.InitScript = strings.TrimSpace(initLE.Text())
+		w.StartScript = strings.TrimSpace(startLE.Text())
+		w.StopScript = strings.TrimSpace(stopLE.Text())
+		w.InitDelaySeconds = int(delayNE.Value())
+		w.Enabled = enabledCB.Checked()
+
+		if err := w.Validate(); err != nil {
+			showWarning(dlg, "Saisie incomplete", err.Error())
+			return
+		}
+		if _, err := proc.NewMatcher(w.ProcessName, w.CmdFilter); err != nil {
+			showWarning(dlg, "Critere invalide",
+				"Le filtre d'arguments n'est pas exploitable :\n\n"+err.Error())
+			return
+		}
+
+		result = w
+		accepted = true
+		dlg.Accept()
+	}
+
+	if _, err := (Dialog{
+		AssignTo:      &dlg,
+		Title:         title,
+		Icon:          iconProp(d.icon),
+		DefaultButton: &acceptPB,
+		CancelButton:  &cancelPB,
+		MinSize:       Size{Width: 680, Height: 430},
+		Layout:        VBox{},
+		Children: []Widget{
+
+			GroupBox{
+				Title:  "Cible",
+				Layout: Grid{Columns: 3},
+				Children: []Widget{
+					Label{Text: "Nom de la regle :"},
+					LineEdit{AssignTo: &nameLE, Text: in.Name, ColumnSpan: 2},
+
+					Label{Text: "Processus :"},
+					LineEdit{AssignTo: &procLE, Text: in.ProcessName},
+					PushButton{Text: "Selectionner un processus...", OnClicked: pickProcess},
+
+					Label{Text: "Filtre arguments :"},
+					LineEdit{AssignTo: &filterLE, Text: in.CmdFilter, ColumnSpan: 2},
+
+					Label{Text: ""},
+					Label{
+						AssignTo:   &hintLB,
+						Text:       "Optionnel. Texte contenu dans la ligne de commande (ex. -bigpicture), ou \"re:\" suivi d'une expression reguliere.",
+						ColumnSpan: 2,
+					},
+				},
+			},
+
+			GroupBox{
+				Title:  "Scripts declenches",
+				Layout: Grid{Columns: 4},
+				Children: []Widget{
+
+					Label{Text: "Initialisation :"},
+					LineEdit{AssignTo: &initLE, Text: in.InitScript},
+					PushButton{Text: "Parcourir...", OnClicked: browse(func() *walk.LineEdit { return initLE }, "Script d'initialisation")},
+					PushButton{Text: "Tester", OnClicked: test(func() *walk.LineEdit { return initLE }, "init")},
+
+					Label{Text: "Demarrage :"},
+					LineEdit{AssignTo: &startLE, Text: in.StartScript},
+					PushButton{Text: "Parcourir...", OnClicked: browse(func() *walk.LineEdit { return startLE }, "Script de demarrage")},
+					PushButton{Text: "Tester", OnClicked: test(func() *walk.LineEdit { return startLE }, "start")},
+
+					Label{Text: "Arret :"},
+					LineEdit{AssignTo: &stopLE, Text: in.StopScript},
+					PushButton{Text: "Parcourir...", OnClicked: browse(func() *walk.LineEdit { return stopLE }, "Script d'arret")},
+					PushButton{Text: "Tester", OnClicked: test(func() *walk.LineEdit { return stopLE }, "stop")},
+
+					Label{Text: "Delai d'init (s) :"},
+					NumberEdit{
+						AssignTo: &delayNE,
+						Value:    float64(in.InitDelaySeconds),
+						MinValue: 0,
+						MaxValue: float64(config.MaxInitDelaySeconds),
+						Decimals: 0,
+					},
+					Label{
+						Text:       "0 = valeur globale. Le script d'initialisation ne part qu'au demarrage de ProcWatch, si le processus reste absent pendant ce delai.",
+						ColumnSpan: 2,
+					},
+				},
+			},
+
+			CheckBox{AssignTo: &enabledCB, Text: "Regle active", Checked: in.Enabled},
+
+			Composite{
+				Layout: HBox{MarginsZero: true},
+				Children: []Widget{
+					HSpacer{},
+					PushButton{AssignTo: &acceptPB, Text: "Enregistrer", MinSize: Size{Width: 110}, OnClicked: save},
+					PushButton{AssignTo: &cancelPB, Text: "Annuler", MinSize: Size{Width: 110}, OnClicked: func() { dlg.Cancel() }},
+				},
+			},
+		},
+	}).Run(owner); err != nil {
+		showError(owner, "Formulaire de suivi", err)
+		return in, false
+	}
+
+	return result, accepted
+}
+
+// testScript execute immediatement un script pour verifier son chemin.
+//
+// L'execution a lieu dans une goroutine : une commande lente ne doit pas figer
+// la fenetre. Le compte rendu est affiche via la fenetre principale, qui
+// survit a la fermeture du formulaire.
+func testScript(owner walk.Form, d dialogDeps, w config.Watcher, command, label string) {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		showWarning(owner, "Test", "Aucun script n'est renseigne pour cette action.")
+		return
+	}
+	if d.runner == nil {
+		return
+	}
+
+	cfg := d.store.Config()
+	spec := executor.Spec{
+		Key:        w.ID,
+		Label:      w.Name + " / " + label + " (test)",
+		Command:    command,
+		Timeout:    testTimeout,
+		HideWindow: cfg.HideScriptWindows,
+	}
+
+	go func() {
+		res := d.runner.RunSync(context.Background(), spec)
+		owner.Synchronize(func() {
+			report := fmt.Sprintf("Commande : %s\nMode : %s\nDuree : %s\nCode de sortie : %d",
+				command, res.Plan.Kind.String(), res.Duration.Round(time.Millisecond), res.ExitCode)
+			if res.Output != "" {
+				report += "\n\nSortie :\n" + truncate(res.Output, 1200)
+			}
+			if res.Succeeded() {
+				showInfo(owner, "Test reussi", report)
+				return
+			}
+			if res.Err != nil {
+				report += "\n\nErreur : " + res.Err.Error()
+			}
+			showWarning(owner, "Test en echec", report)
+		})
+	}()
+}

@@ -1,0 +1,391 @@
+package engine
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"procwatch/internal/config"
+	"procwatch/internal/executor"
+	"procwatch/internal/proc"
+)
+
+// --- doublures de test -----------------------------------------------------
+
+type fakeProber struct {
+	processes []proc.Process
+	cmdlines  map[int32]string
+	err       error
+}
+
+func (f *fakeProber) List() ([]proc.Process, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.processes, nil
+}
+
+func (f *fakeProber) Cmdline(pid int32) (string, error) {
+	if f.cmdlines == nil {
+		return "", nil
+	}
+	return f.cmdlines[pid], nil
+}
+
+func (f *fakeProber) set(processes ...proc.Process) { f.processes = processes }
+
+type fakeRunner struct {
+	specs []executor.Spec
+}
+
+func (f *fakeRunner) Run(_ context.Context, spec executor.Spec) {
+	f.specs = append(f.specs, spec)
+}
+
+func (f *fakeRunner) commands() []string {
+	out := make([]string, 0, len(f.specs))
+	for _, s := range f.specs {
+		out = append(out, s.Command)
+	}
+	return out
+}
+
+func (f *fakeRunner) reset() { f.specs = nil }
+
+// --- utilitaires -----------------------------------------------------------
+
+type harness struct {
+	engine *Engine
+	prober *fakeProber
+	runner *fakeRunner
+	now    time.Time
+}
+
+func newHarness(t *testing.T, cfg config.Config) *harness {
+	t.Helper()
+
+	h := &harness{
+		prober: &fakeProber{},
+		runner: &fakeRunner{},
+		now:    time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
+	}
+	h.engine = New(Deps{
+		Prober: h.prober,
+		Runner: h.runner,
+		Now:    func() time.Time { return h.now },
+	})
+	h.engine.applyConfig(cfg, true)
+	return h
+}
+
+func (h *harness) advance(d time.Duration) { h.now = h.now.Add(d) }
+
+func (h *harness) assertCommands(t *testing.T, want ...string) {
+	t.Helper()
+	got := h.runner.commands()
+	if len(got) != len(want) {
+		t.Fatalf("commandes executees = %v, attendu %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("commande %d = %q, attendu %q", i, got[i], want[i])
+		}
+	}
+}
+
+func baseConfig(watchers ...config.Watcher) config.Config {
+	cfg := config.Default()
+	cfg.Watchers = watchers
+	return cfg
+}
+
+func watcher() config.Watcher {
+	return config.Watcher{
+		ID:          "rule-001",
+		Name:        "Jeu",
+		ProcessName: "game.exe",
+		InitScript:  "init.bat",
+		StartScript: "start.bat",
+		StopScript:  "stop.bat",
+		Enabled:     true,
+	}
+}
+
+func processes(names ...string) []proc.Process {
+	out := make([]proc.Process, 0, len(names))
+	for i, n := range names {
+		out = append(out, proc.Process{PID: int32(1000 + i), Name: n})
+	}
+	return out
+}
+
+// --- tests -----------------------------------------------------------------
+
+func TestFirstCycleDoesNotFireWhenProcessAlreadyRunning(t *testing.T) {
+	h := newHarness(t, baseConfig(watcher()))
+	h.prober.set(processes("game.exe")...)
+
+	h.engine.tick()
+
+	h.assertCommands(t)
+	if !h.engine.byID["rule-001"].running {
+		t.Fatal("l'etat interne doit refleter la presence du processus")
+	}
+}
+
+func TestFirstCycleFiresWhenConfigured(t *testing.T) {
+	cfg := baseConfig(watcher())
+	cfg.FireOnInitialState = true
+
+	h := newHarness(t, cfg)
+	h.prober.set(processes("game.exe")...)
+
+	h.engine.tick()
+
+	h.assertCommands(t, "start.bat")
+}
+
+func TestStartAndStopTransitions(t *testing.T) {
+	h := newHarness(t, baseConfig(watcher()))
+
+	// Cycle initial : processus absent.
+	h.engine.tick()
+	h.assertCommands(t)
+
+	// Apparition.
+	h.prober.set(processes("GAME.EXE")...) // la casse doit etre ignoree
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat")
+
+	// Toujours present : aucun nouveau declenchement.
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat")
+
+	// Disparition.
+	h.prober.set()
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat", "stop.bat")
+}
+
+func TestInitScriptFiresAfterDelayWhenProcessAbsent(t *testing.T) {
+	cfg := baseConfig(watcher())
+	cfg.InitDelaySeconds = 10
+
+	h := newHarness(t, cfg)
+
+	h.engine.tick() // t = 0
+	h.assertCommands(t)
+
+	h.advance(6 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t) // le delai n'est pas ecoule
+
+	h.advance(5 * time.Second) // t = 11 s
+	h.engine.tick()
+	h.assertCommands(t, "init.bat")
+
+	// Le script d'initialisation ne doit jamais etre rejoue.
+	h.advance(30 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "init.bat")
+}
+
+func TestInitScriptCancelledWhenProcessAppearsInTime(t *testing.T) {
+	cfg := baseConfig(watcher())
+	cfg.InitDelaySeconds = 10
+
+	h := newHarness(t, cfg)
+	h.engine.tick()
+
+	h.advance(4 * time.Second)
+	h.prober.set(processes("game.exe")...)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat")
+
+	h.advance(20 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat") // pas d'init
+}
+
+func TestInitScriptSkippedWhenProcessPresentAtStartup(t *testing.T) {
+	cfg := baseConfig(watcher())
+	cfg.InitDelaySeconds = 10
+
+	h := newHarness(t, cfg)
+	h.prober.set(processes("game.exe")...)
+
+	h.engine.tick()
+	h.advance(30 * time.Second)
+	h.engine.tick()
+
+	h.assertCommands(t)
+}
+
+func TestPerWatcherInitDelayOverridesGlobal(t *testing.T) {
+	w := watcher()
+	w.InitDelaySeconds = 30
+
+	cfg := baseConfig(w)
+	cfg.InitDelaySeconds = 5
+
+	h := newHarness(t, cfg)
+	h.engine.tick()
+
+	h.advance(10 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t) // le delai propre a la regle prime
+
+	h.advance(25 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "init.bat")
+}
+
+func TestCommandLineFilter(t *testing.T) {
+	w := watcher()
+	w.ProcessName = "steam.exe"
+	w.CmdFilter = "-bigpicture"
+	w.InitScript = ""
+
+	h := newHarness(t, baseConfig(w))
+	h.prober.cmdlines = map[int32]string{
+		1000: `"C:\Steam\steam.exe" -silent`,
+	}
+	h.prober.set(proc.Process{PID: 1000, Name: "steam.exe"})
+
+	h.engine.tick()
+	h.assertCommands(t) // le filtre n'est pas satisfait
+
+	// Le meme executable relance avec l'argument attendu.
+	h.prober.cmdlines[1001] = `"C:\Steam\steam.exe" -bigpicture`
+	h.prober.set(
+		proc.Process{PID: 1000, Name: "steam.exe"},
+		proc.Process{PID: 1001, Name: "steam.exe"},
+	)
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat")
+}
+
+func TestDisabledWatcherIsIgnored(t *testing.T) {
+	w := watcher()
+	w.Enabled = false
+
+	h := newHarness(t, baseConfig(w))
+	h.prober.set(processes("game.exe")...)
+
+	h.engine.tick()
+	h.advance(60 * time.Second)
+	h.engine.tick()
+
+	h.assertCommands(t)
+}
+
+func TestMonitoringDisabledSuspendsEverything(t *testing.T) {
+	cfg := baseConfig(watcher())
+	cfg.MonitoringEnabled = false
+
+	h := newHarness(t, cfg)
+	h.prober.set(processes("game.exe")...)
+
+	h.engine.tick()
+	h.advance(60 * time.Second)
+	h.engine.tick()
+
+	h.assertCommands(t)
+}
+
+func TestReloadKeepsStateWhenTargetUnchanged(t *testing.T) {
+	h := newHarness(t, baseConfig(watcher()))
+	h.prober.set(processes("game.exe")...)
+
+	h.engine.tick()
+	h.assertCommands(t)
+
+	// Modification du seul chemin de script : l'etat de detection doit etre
+	// conserve, sinon la regle rejouerait un demarrage fantome.
+	updated := watcher()
+	updated.StopScript = "autre_stop.bat"
+	h.engine.applyConfig(baseConfig(updated), false)
+
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t)
+
+	h.prober.set()
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "autre_stop.bat")
+}
+
+func TestReloadResetsStateWhenTargetChanges(t *testing.T) {
+	h := newHarness(t, baseConfig(watcher()))
+	h.prober.set(processes("game.exe")...)
+	h.engine.tick()
+
+	// Nouvelle cible : la regle repart d'un cycle de photographie silencieux.
+	updated := watcher()
+	updated.ProcessName = "autre.exe"
+	h.engine.applyConfig(baseConfig(updated), false)
+
+	h.prober.set(processes("autre.exe")...)
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t)
+
+	h.prober.set()
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "stop.bat")
+}
+
+func TestMissingScriptIsNotAnError(t *testing.T) {
+	w := watcher()
+	w.StartScript = ""
+
+	h := newHarness(t, baseConfig(w))
+	h.engine.tick()
+
+	h.prober.set(processes("game.exe")...)
+	h.advance(2 * time.Second)
+	h.engine.tick()
+
+	h.assertCommands(t)
+	if !h.engine.byID["rule-001"].running {
+		t.Fatal("la detection doit fonctionner meme sans script associe")
+	}
+}
+
+func TestSnapshotReflectsState(t *testing.T) {
+	h := newHarness(t, baseConfig(watcher()))
+	h.prober.set(processes("game.exe", "game.exe")...)
+
+	h.engine.tick()
+
+	snap := h.engine.Snapshot()
+	if len(snap.Statuses) != 1 {
+		t.Fatalf("%d etats publies, attendu 1", len(snap.Statuses))
+	}
+	st := snap.Statuses[0]
+	if !st.Running || st.Matches != 2 {
+		t.Fatalf("etat publie incorrect : %+v", st)
+	}
+	if snap.RunningCount() != 1 || snap.ActiveCount() != 1 {
+		t.Fatalf("compteurs incorrects : %+v", snap)
+	}
+}
+
+func TestStartStopLifecycle(t *testing.T) {
+	h := newHarness(t, baseConfig(watcher()))
+	h.engine.Start(baseConfig(watcher()))
+
+	// Les commandes doivent etre acceptees sans blocage.
+	h.engine.TickNow()
+	h.engine.SetConfig(baseConfig(watcher()))
+	h.engine.Stop()
+
+	// Un second arret ne doit pas paniquer.
+	h.engine.Stop()
+}

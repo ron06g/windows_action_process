@@ -1,0 +1,298 @@
+// Package config definit le modele de donnees de ProcWatch ainsi que sa
+// serialisation JSON. Il ne depend d'aucun autre package du projet et reste
+// portable (aucun appel Windows) afin de pouvoir etre teste partout.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Bornes appliquees aux valeurs numeriques de la configuration.
+const (
+	DefaultPollIntervalSeconds = 2
+	MinPollIntervalSeconds     = 1
+	MaxPollIntervalSeconds     = 3600
+
+	DefaultInitDelaySeconds = 10
+	MinInitDelaySeconds     = 0
+	MaxInitDelaySeconds     = 3600
+
+	MaxScriptTimeoutSeconds = 86400
+)
+
+// Config est le contenu de config.json.
+//
+// Les trois champs du cahier des charges (poll_interval_seconds,
+// notifications_enabled, watchers) conservent leur nom exact ; les champs
+// supplementaires sont optionnels et disposent tous d'une valeur par defaut,
+// de sorte qu'un fichier minimaliste reste valide.
+type Config struct {
+	// PollIntervalSeconds est la periode de scrutation des processus.
+	PollIntervalSeconds int `json:"poll_interval_seconds"`
+	// NotificationsEnabled active les bulles de notification Windows.
+	NotificationsEnabled bool `json:"notifications_enabled"`
+	// MonitoringEnabled memorise l'etat de l'interrupteur global du menu.
+	MonitoringEnabled bool `json:"monitoring_enabled"`
+	// InitDelaySeconds est le delai de grace applique au demarrage de
+	// l'application : si le processus cible n'est toujours pas detecte apres ce
+	// delai, InitScript est execute. Surchargeable par regle.
+	InitDelaySeconds int `json:"init_delay_seconds"`
+	// FireOnInitialState declenche StartScript si le processus est deja present
+	// au demarrage de la surveillance. Desactive par defaut : au demarrage, on
+	// se contente de photographier l'etat courant sans rien executer.
+	FireOnInitialState bool `json:"fire_on_initial_state"`
+	// HideScriptWindows masque la console des scripts .bat / .cmd / .ps1.
+	HideScriptWindows bool `json:"hide_script_windows"`
+	// ScriptTimeoutSeconds borne la duree d'un script (0 = aucune limite).
+	ScriptTimeoutSeconds int `json:"script_timeout_seconds"`
+	// LogLevel vaut debug, info, warn ou error.
+	LogLevel string `json:"log_level"`
+	// Watchers est la liste des regles de surveillance.
+	Watchers []Watcher `json:"watchers"`
+}
+
+// Watcher est une regle de surveillance : un processus cible et les scripts a
+// declencher sur ses transitions d'etat.
+type Watcher struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ProcessName string `json:"process_name"`
+	// CmdFilter restreint la detection aux processus dont la ligne de commande
+	// contient ce texte (insensible a la casse). Prefixe par "re:", le reste
+	// est interprete comme une expression reguliere.
+	CmdFilter string `json:"cmd_filter,omitempty"`
+	// InitScript est execute une seule fois, InitDelaySeconds apres le
+	// demarrage de ProcWatch, si le processus n'a pas ete detecte entre-temps.
+	InitScript string `json:"init_script,omitempty"`
+	// StartScript est execute a l'apparition du processus.
+	StartScript string `json:"start_script"`
+	// StopScript est execute a sa disparition.
+	StopScript string `json:"stop_script"`
+	// InitDelaySeconds surcharge le delai global pour cette regle (0 = global).
+	InitDelaySeconds int `json:"init_delay_seconds,omitempty"`
+	// Enabled desactive la regle sans la supprimer. Absent du JSON, la regle
+	// est consideree comme active.
+	Enabled bool `json:"enabled"`
+}
+
+// UnmarshalJSON donne a Enabled la valeur true lorsque la cle est absente du
+// fichier, afin qu'une regle saisie a la main ne soit pas silencieusement
+// inactive.
+func (w *Watcher) UnmarshalJSON(data []byte) error {
+	type alias Watcher
+	tmp := alias{Enabled: true}
+	if err := json.Unmarshal(data, &tmp); err != nil {
+		return err
+	}
+	*w = Watcher(tmp)
+	return nil
+}
+
+// Default retourne la configuration livree a la premiere execution.
+func Default() Config {
+	return Config{
+		PollIntervalSeconds:  DefaultPollIntervalSeconds,
+		NotificationsEnabled: true,
+		MonitoringEnabled:    true,
+		InitDelaySeconds:     DefaultInitDelaySeconds,
+		FireOnInitialState:   false,
+		HideScriptWindows:    true,
+		ScriptTimeoutSeconds: 0,
+		LogLevel:             "info",
+		Watchers:             []Watcher{},
+	}
+}
+
+// Clone retourne une copie profonde, indispensable pour diffuser la
+// configuration a plusieurs goroutines sans partage de memoire.
+func (c Config) Clone() Config {
+	out := c
+	out.Watchers = append([]Watcher(nil), c.Watchers...)
+	return out
+}
+
+// PollInterval retourne la periode de scrutation sous forme de duree.
+func (c Config) PollInterval() time.Duration {
+	return time.Duration(c.PollIntervalSeconds) * time.Second
+}
+
+// ScriptTimeout retourne la limite de duree des scripts (0 = illimite).
+func (c Config) ScriptTimeout() time.Duration {
+	return time.Duration(c.ScriptTimeoutSeconds) * time.Second
+}
+
+// InitDelayFor retourne le delai de grace applicable a une regle donnee.
+func (c Config) InitDelayFor(w Watcher) time.Duration {
+	d := w.InitDelaySeconds
+	if d <= 0 {
+		d = c.InitDelaySeconds
+	}
+	if d < MinInitDelaySeconds {
+		d = DefaultInitDelaySeconds
+	}
+	return time.Duration(d) * time.Second
+}
+
+// IndexByID retourne la position d'une regle, ou -1.
+func (c Config) IndexByID(id string) int {
+	for i := range c.Watchers {
+		if c.Watchers[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// FindByID retourne une copie de la regle demandee.
+func (c Config) FindByID(id string) (Watcher, bool) {
+	if i := c.IndexByID(id); i >= 0 {
+		return c.Watchers[i], true
+	}
+	return Watcher{}, false
+}
+
+// Upsert remplace la regle de meme identifiant, ou l'ajoute a la fin.
+func (c *Config) Upsert(w Watcher) {
+	if i := c.IndexByID(w.ID); i >= 0 {
+		c.Watchers[i] = w
+		return
+	}
+	c.Watchers = append(c.Watchers, w)
+}
+
+// Remove supprime une regle et indique si elle existait.
+func (c *Config) Remove(id string) bool {
+	i := c.IndexByID(id)
+	if i < 0 {
+		return false
+	}
+	c.Watchers = append(c.Watchers[:i], c.Watchers[i+1:]...)
+	return true
+}
+
+// NewID genere un identifiant libre au format "rule-001".
+func (c Config) NewID() string {
+	used := make(map[string]bool, len(c.Watchers))
+	for _, w := range c.Watchers {
+		used[strings.ToLower(w.ID)] = true
+	}
+	for i := 1; i <= 9999; i++ {
+		id := fmt.Sprintf("rule-%03d", i)
+		if !used[id] {
+			return id
+		}
+	}
+	return fmt.Sprintf("rule-%d", time.Now().UnixNano())
+}
+
+// Normalize corrige en place les valeurs hors bornes et retourne la liste des
+// corrections effectuees, destinee au journal. Un fichier legerement invalide
+// ne doit jamais empecher l'application de demarrer.
+func (c *Config) Normalize() []string {
+	var fixes []string
+
+	if c.PollIntervalSeconds < MinPollIntervalSeconds || c.PollIntervalSeconds > MaxPollIntervalSeconds {
+		fixes = append(fixes, fmt.Sprintf("poll_interval_seconds=%d hors bornes [%d..%d], ramene a %d",
+			c.PollIntervalSeconds, MinPollIntervalSeconds, MaxPollIntervalSeconds, DefaultPollIntervalSeconds))
+		c.PollIntervalSeconds = DefaultPollIntervalSeconds
+	}
+	if c.InitDelaySeconds < MinInitDelaySeconds || c.InitDelaySeconds > MaxInitDelaySeconds {
+		fixes = append(fixes, fmt.Sprintf("init_delay_seconds=%d hors bornes [%d..%d], ramene a %d",
+			c.InitDelaySeconds, MinInitDelaySeconds, MaxInitDelaySeconds, DefaultInitDelaySeconds))
+		c.InitDelaySeconds = DefaultInitDelaySeconds
+	}
+	if c.ScriptTimeoutSeconds < 0 || c.ScriptTimeoutSeconds > MaxScriptTimeoutSeconds {
+		fixes = append(fixes, fmt.Sprintf("script_timeout_seconds=%d invalide, ramene a 0 (illimite)", c.ScriptTimeoutSeconds))
+		c.ScriptTimeoutSeconds = 0
+	}
+	switch strings.ToLower(strings.TrimSpace(c.LogLevel)) {
+	case "debug", "info", "warn", "warning", "error":
+		c.LogLevel = strings.ToLower(strings.TrimSpace(c.LogLevel))
+	case "":
+		c.LogLevel = "info"
+	default:
+		fixes = append(fixes, fmt.Sprintf("log_level=%q inconnu, ramene a \"info\"", c.LogLevel))
+		c.LogLevel = "info"
+	}
+	if c.Watchers == nil {
+		c.Watchers = []Watcher{}
+	}
+
+	seen := make(map[string]bool, len(c.Watchers))
+	for i := range c.Watchers {
+		w := &c.Watchers[i]
+
+		w.ID = strings.TrimSpace(w.ID)
+		w.Name = strings.TrimSpace(w.Name)
+		w.ProcessName = strings.TrimSpace(w.ProcessName)
+		w.CmdFilter = strings.TrimSpace(w.CmdFilter)
+		w.InitScript = strings.TrimSpace(w.InitScript)
+		w.StartScript = strings.TrimSpace(w.StartScript)
+		w.StopScript = strings.TrimSpace(w.StopScript)
+
+		if w.ID == "" || seen[strings.ToLower(w.ID)] {
+			old := w.ID
+			w.ID = c.NewID()
+			// NewID s'appuie sur la liste courante : on marque immediatement.
+			fixes = append(fixes, fmt.Sprintf("regle %d : identifiant %q absent ou duplique, remplace par %q", i+1, old, w.ID))
+		}
+		seen[strings.ToLower(w.ID)] = true
+
+		if w.Name == "" {
+			w.Name = w.ProcessName
+			if w.Name == "" {
+				w.Name = w.ID
+			}
+		}
+		if w.InitDelaySeconds < 0 || w.InitDelaySeconds > MaxInitDelaySeconds {
+			fixes = append(fixes, fmt.Sprintf("regle %q : init_delay_seconds=%d invalide, delai global applique", w.Name, w.InitDelaySeconds))
+			w.InitDelaySeconds = 0
+		}
+		if w.ProcessName == "" {
+			fixes = append(fixes, fmt.Sprintf("regle %q : process_name vide, regle desactivee", w.Name))
+			w.Enabled = false
+		}
+	}
+
+	return fixes
+}
+
+// Erreurs de validation retournees a l'interface graphique.
+var (
+	ErrNameRequired    = errors.New("le nom de la regle est obligatoire")
+	ErrProcessRequired = errors.New("le nom du processus est obligatoire")
+	ErrNoAction        = errors.New("renseignez au moins un script (init, start ou stop)")
+	ErrBadFilter       = errors.New("le filtre d'arguments est une expression reguliere invalide")
+)
+
+// Validate applique les regles de saisie strictes du formulaire.
+// Normalize reste tolerant ; Validate ne l'est pas.
+func (w Watcher) Validate() error {
+	if strings.TrimSpace(w.Name) == "" {
+		return ErrNameRequired
+	}
+	if strings.TrimSpace(w.ProcessName) == "" {
+		return ErrProcessRequired
+	}
+	if strings.TrimSpace(w.InitScript) == "" &&
+		strings.TrimSpace(w.StartScript) == "" &&
+		strings.TrimSpace(w.StopScript) == "" {
+		return ErrNoAction
+	}
+	return nil
+}
+
+// ProcessBaseName retourne le nom de processus sans son chemin, afin que
+// "C:\Program Files\Steam\steam.exe" et "steam.exe" s'affichent de la meme
+// facon dans l'interface.
+func (w Watcher) ProcessBaseName() string {
+	name := strings.Trim(strings.TrimSpace(w.ProcessName), `"`)
+	if i := strings.LastIndexAny(name, `\/`); i >= 0 {
+		name = name[i+1:]
+	}
+	return strings.TrimSpace(name)
+}
