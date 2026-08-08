@@ -40,6 +40,21 @@ Le manifeste `src/app.manifest` n'est pas optionnel : sans lui, la
 bibliotheque graphique `walk` refuse de demarrer. C'est la raison d'etre de
 l'etape 4.
 
+### Empreinte mesuree
+
+Sur Windows 11, binaire `1.0.0`, configuration vide, apres stabilisation :
+
+| Mesure | Valeur |
+|--------|--------|
+| Executable | 7,1 Mo |
+| Memoire privee | ~15,0 Mo |
+| Working set | ~18,5 Mo |
+| Processeur au repos | < 0,5 % (cycle de 2 s) |
+
+Deux ajustements du ramasse-miettes (`SetGCPercent`, `FreeOSMemory` au
+demarrage) ont ete testes puis **abandonnes** : mesures a l'appui, ils
+degradaient l'empreinte d'environ 1,5 Mo au lieu de l'ameliorer.
+
 ---
 
 ## 2. Utilisation

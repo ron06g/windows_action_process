@@ -234,7 +234,7 @@ func runProcessPicker(owner walk.Form, d dialogDeps) (processChoice, bool) {
 		updateCount()
 	}
 
-	if _, err := (Dialog{
+	if err := (Dialog{
 		AssignTo:      &dlg,
 		Title:         "Selectionner un processus",
 		Icon:          iconProp(d.icon),

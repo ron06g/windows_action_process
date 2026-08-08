@@ -255,7 +255,7 @@ func runRulesDialog(owner walk.Form, d dialogDeps) error {
 		refresh()
 	}
 
-	if _, err := (Dialog{
+	if err := (Dialog{
 		AssignTo:     &dlg,
 		Title:        "Gestionnaire de regles",
 		Icon:         iconProp(d.icon),
