@@ -21,9 +21,14 @@ type ruleRow struct {
 }
 
 // rulesModel alimente le tableau de la fenetre principale.
+//
+// Il implemente walk.ItemChecker : la premiere colonne porte une case a cocher
+// qui active ou desactive la regle. Le modele ne connait pas le magasin de
+// configuration, il delegue l'ecriture a setEnabled, renseigne par App.
 type rulesModel struct {
 	walk.TableModelBase
-	rows []ruleRow
+	rows       []ruleRow
+	setEnabled func(id string, enabled bool) error
 }
 
 func (m *rulesModel) RowCount() int { return len(m.rows) }
@@ -35,23 +40,49 @@ func (m *rulesModel) Value(row, col int) interface{} {
 	r := m.rows[row]
 	switch col {
 	case 0:
-		return ruleStateLabel(r)
+		// Colonne de la case a cocher : le texte resterait colle a celle-ci.
+		return ""
 	case 1:
-		return r.watcher.Name
+		return ruleStateLabel(r)
 	case 2:
-		return r.watcher.ProcessBaseName()
+		return r.watcher.Name
 	case 3:
-		return orDash(r.watcher.WindowTitle)
+		return r.watcher.ProcessBaseName()
 	case 4:
-		return orDash(r.watcher.CmdFilter)
+		return orDash(r.watcher.WindowTitle)
 	case 5:
-		return scriptCell(r.watcher.InitScript)
+		return orDash(r.watcher.CmdFilter)
 	case 6:
-		return scriptCell(r.watcher.StartScript)
+		return initCell(r.watcher)
 	case 7:
+		return scriptCell(r.watcher.StartScript)
+	case 8:
 		return scriptCell(r.watcher.StopScript)
 	}
 	return ""
+}
+
+// Checked implemente walk.ItemChecker.
+func (m *rulesModel) Checked(index int) bool {
+	r, ok := m.at(index)
+	return ok && r.watcher.Enabled
+}
+
+// SetChecked implemente walk.ItemChecker : appelee par walk sur un clic dans la
+// case a cocher ou sur la barre d'espace.
+func (m *rulesModel) SetChecked(index int, checked bool) error {
+	r, ok := m.at(index)
+	if !ok || m.setEnabled == nil {
+		return nil
+	}
+	if err := m.setEnabled(r.watcher.ID, checked); err != nil {
+		return err
+	}
+	// Le rafraichissement complet du tableau passe par Synchronize, donc apres
+	// le retour de ce gestionnaire : la ligne est mise a jour tout de suite
+	// pour que la case et la colonne "Etat" ne clignotent pas.
+	m.rows[index].watcher.Enabled = checked
+	return nil
 }
 
 func (m *rulesModel) at(index int) (ruleRow, bool) {
@@ -73,6 +104,23 @@ func ruleStateLabel(r ruleRow) string {
 		label = fmt.Sprintf("%s (%d)", label, r.status.Matches)
 	}
 	return label
+}
+
+// initCell affiche le script d'initialisation suivi de sa condition de
+// declenchement : sans cela, elle ne serait visible que dans le formulaire.
+func initCell(w config.Watcher) string {
+	name := scriptCell(w.InitScript)
+	if name == "-" {
+		return name
+	}
+	switch w.InitCondition.Normalized() {
+	case config.InitAlways:
+		return name + " (toujours)"
+	case config.InitIfRunning:
+		return name + " (si en cours)"
+	default:
+		return name + " (si absent)"
+	}
 }
 
 func scriptCell(path string) string {
@@ -97,13 +145,17 @@ func (a *App) rulesViewChildren() []Widget {
 		TableView{
 			AssignTo: &a.rulesTV,
 			Model:    a.rulesModel,
+			// La case a cocher de la premiere colonne remplace l'ancien bouton
+			// "Activer / Desactiver".
+			CheckBoxes: true,
 			Columns: []TableViewColumn{
+				{Title: "Active", Width: 60},
 				{Title: "Etat", Width: 100},
 				{Title: "Nom", Width: 170},
 				{Title: "Processus", Width: 130},
 				{Title: "Titre de fenetre", Width: 140},
 				{Title: "Filtre arguments", Width: 130},
-				{Title: "Init", Width: 100},
+				{Title: "Init", Width: 200},
 				{Title: "Start", Width: 100},
 				{Title: "Stop", Width: 100},
 			},
@@ -119,7 +171,6 @@ func (a *App) rulesViewChildren() []Widget {
 				PushButton{Text: "Ajouter...", MinSize: Size{Width: 100}, OnClicked: func() { a.onAddRule() }},
 				PushButton{Text: "Modifier...", MinSize: Size{Width: 100}, OnClicked: func() { a.onEditRule() }},
 				PushButton{Text: "Dupliquer", MinSize: Size{Width: 100}, OnClicked: func() { a.onDuplicateRule() }},
-				PushButton{Text: "Activer / Desactiver", MinSize: Size{Width: 140}, OnClicked: func() { a.onToggleRule() }},
 				PushButton{Text: "Supprimer", MinSize: Size{Width: 100}, OnClicked: func() { a.onDeleteRule() }},
 				HSpacer{},
 				PushButton{Text: "Fermer", MinSize: Size{Width: 100}, OnClicked: func() { a.hideMainWindow() }},
@@ -270,13 +321,25 @@ func (a *App) onDuplicateRule() {
 	a.refreshRules()
 }
 
-func (a *App) onToggleRule() {
-	w, ok := a.currentRule()
-	if !ok {
-		return
+// setRuleEnabled est appelee depuis la case a cocher du tableau. Elle passe par
+// le magasin, comme toute modification : le moteur est prevenu par la
+// rediffusion, jamais directement.
+func (a *App) setRuleEnabled(id string, enabled bool) error {
+	err := a.deps.Store.Update(func(c *config.Config) error {
+		w, ok := c.FindByID(id)
+		if !ok {
+			return fmt.Errorf("la regle %q n'existe plus", id)
+		}
+		w.Enabled = enabled
+		c.Upsert(w)
+		return nil
+	})
+	if err != nil {
+		showError(a.mw, "Enregistrement impossible", err)
+		return err
 	}
-	w.Enabled = !w.Enabled
-	a.saveRule(w)
+	a.deps.Log.Info("regle basculee", "regle", id, "active", enabled)
+	return nil
 }
 
 func (a *App) onDeleteRule() {

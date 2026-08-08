@@ -81,8 +81,10 @@ Dans `engine.evaluate` :
   qui ne change pas les criteres conserve l'etat, pour ne pas rejouer un
   demarrage fantome.
 - **init** : fenetre armee **uniquement au demarrage de l'application**
-  (`applyConfig(cfg, initialStart=true)`). Si le processus apparait pendant le
-  delai, elle est annulee. Un rechargement ne la rouvre jamais.
+  (`applyConfig(cfg, initialStart=true)`). A l'echeance, `init_condition`
+  tranche une fois pour toutes : `absent` (defaut), `running` ou `always`.
+  Seule `absent` referme la fenetre par anticipation quand le processus
+  apparait. Un rechargement ne la rouvre jamais.
 - **start / stop** : sur transition uniquement.
 
 ### Cout des trois criteres de detection
@@ -122,6 +124,11 @@ du script de compilation.
 **`declarative.Dialog.Create(owner)` retourne une seule valeur** (`error`),
 alors que `.Run(owner)` en retourne deux (`int, error`).
 
+**`declarative.RadioButton` n'a pas de propriete d'etat initial.** D'ou le
+`Create` puis `SetChecked` puis `dlg.Run()` de `watcher_dialog.go`. Les boutons
+d'un meme groupe doivent en outre etre des enfants **consecutifs** du meme
+conteneur : `walk.NewRadioButton` ne regarde que le dernier enfant ajoute.
+
 **Tout appel a walk doit se faire depuis le fil de la boucle de messages.** Les
 callbacks du moteur arrivent depuis sa goroutine : passer par
 `mw.Synchronize`. Modifier une arborescence pendant le traitement d'un
@@ -139,6 +146,13 @@ pointeur nul type : `if n.treeParent == nil { return nil }`.
 
 **`windows.NewCallback` alloue un tremplin qui n'est jamais libere.** Le rappel
 de `EnumWindows` est cree une seule fois, a la construction du prober.
+
+**`cmd.Wait()` attend la fermeture des tuyaux de sortie, pas seulement la fin
+du processus.** Un script qui lance un programme resident (`start /B`) lui
+transmet ses sorties par heritage : sans `cmd.WaitDelay`, `RunSync` ne rendait
+son verdict qu'a la fermeture du resident. La borne est posee dans
+`executor/runner.go` ; `exec.ErrWaitDelay` est traduit en `Result.Detached`, pas
+en erreur.
 
 **Ne pas reintroduire `debug.SetGCPercent` / `debug.FreeOSMemory`.** Teste et
 mesure : degrade l'empreinte d'environ 1,5 Mo au lieu de l'ameliorer.

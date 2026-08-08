@@ -21,6 +21,16 @@ const DefaultMaxConcurrent = 32
 // maxCapturedOutput limite la quantite de sortie conservee pour le journal.
 const maxCapturedOutput = 8 * 1024
 
+// waitDelay borne l'attente des tuyaux de sortie une fois le processus lance
+// termine.
+//
+// Un script qui demarre un programme resident ("start /B MonOutil.exe") lui
+// transmet par heritage les descripteurs de sortie standard. cmd.exe rend la
+// main immediatement, mais le tuyau de capture reste ouvert tant que le
+// resident vit : sans cette borne, cmd.Wait() n'aurait rendu son verdict qu'a
+// la fermeture du programme lance, parfois des heures plus tard.
+const waitDelay = 500 * time.Millisecond
+
 // Spec decrit une execution demandee.
 type Spec struct {
 	// Key identifie la regle a l'origine de l'execution (pour le journal).
@@ -45,6 +55,11 @@ type Result struct {
 	ExitCode int
 	Output   string
 	Err      error
+	// Detached indique que le script s'est termine en laissant derriere lui un
+	// programme qui detient encore ses sorties standard. L'execution est
+	// consideree reussie : c'est le comportement normal d'un script qui lance
+	// un resident.
+	Detached bool
 }
 
 // Succeeded indique une execution terminee avec le code de sortie 0.
@@ -133,6 +148,9 @@ func (r *Runner) RunSync(ctx context.Context, spec Spec) Result {
 	out := &limitedBuffer{max: r.maxOutput}
 	cmd.Stdout = out
 	cmd.Stderr = out
+	// Sans WaitDelay, l'attente porte aussi sur la fermeture des tuyaux de
+	// sortie, dont un programme resident lance par le script peut avoir herite.
+	cmd.WaitDelay = waitDelay
 
 	if err := cmd.Start(); err != nil {
 		res.Err = fmt.Errorf("lancement impossible : %w", err)
@@ -162,6 +180,14 @@ func (r *Runner) RunSync(ctx context.Context, spec Spec) Result {
 
 	res.Duration = time.Since(res.Started)
 	res.Output = strings.TrimSpace(out.String())
+
+	// Le processus lance s'est termine normalement, mais ses sorties sont
+	// restees ouvertes : un programme resident en a herite. Cas nominal pour un
+	// script de demarrage, pas une erreur.
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		res.Detached = true
+		runErr = nil
+	}
 
 	var exitErr *exec.ExitError
 	switch {
@@ -204,6 +230,9 @@ func (r *Runner) logResult(spec Spec, res Result) {
 	}
 	if res.Output != "" {
 		attrs = append(attrs, "sortie", firstLines(res.Output, 5))
+	}
+	if res.Detached {
+		attrs = append(attrs, "resident", true)
 	}
 
 	switch {

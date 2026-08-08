@@ -83,6 +83,9 @@ notification**, a cote de l'horloge.
 Elle liste les regles avec leur etat en temps reel et permet de les ajouter,
 modifier, dupliquer, activer ou supprimer.
 
+* La colonne **Active** porte une case a cocher : elle active ou desactive la
+  regle immediatement, d'un clic (ou avec la barre d'espace sur la ligne
+  selectionnee).
 * Quand elle est affichee, elle possede **son bouton dans la barre des taches**.
 * **Fermer** (bouton ou croix) ne fait que la masquer : la surveillance
   continue et l'icone reste dans la zone de notification.
@@ -93,6 +96,10 @@ modifier, dupliquer, activer ou supprimer.
 Trois criteres de detection, cumulatifs : **processus**, **titre de fenetre** et
 **filtre d'arguments**. Chaque script dispose d'un bouton **Parcourir** et d'un
 bouton **Tester** qui l'execute immediatement et affiche son compte rendu.
+
+Le script d'initialisation dispose en plus d'un selecteur **Declencher**, qui
+choisit la condition evaluee a l'echeance du delai : *si le processus est
+absent* (defaut), *si le processus est en cours*, ou *a chaque demarrage*.
 
 ### La fenetre de recherche de processus
 
@@ -151,6 +158,7 @@ Autres options : `-loglevel debug`, `-allow-multiple`, `-console`, `-version`.
       "window_title": "",
       "cmd_filter": "-bigpicture",
       "init_script": "",
+      "init_condition": "absent",
       "start_script": "C:\\Tools\\DisplaySwitch\\tv_on.bat",
       "stop_script": "C:\\Tools\\DisplaySwitch\\tv_off.bat",
       "enabled": true
@@ -158,6 +166,10 @@ Autres options : `-loglevel debug`, `-allow-multiple`, `-console`, `-version`.
   ]
 }
 ```
+
+Le fichier est lu en **UTF-8, avec ou sans BOM** : l'editeur peut ajouter cette
+marque sans consequence. Un fichier enregistre en UTF-16 est en revanche refuse,
+avec un message qui le dit.
 
 ### Options globales
 
@@ -182,6 +194,7 @@ Autres options : `-loglevel debug`, `-allow-multiple`, `-console`, `-version`.
 | `window_title` | Optionnel. Texte contenu dans le titre d'une des fenetres du processus. Prefixe `re:` pour une expression reguliere |
 | `cmd_filter` | Optionnel. Texte contenu dans la ligne de commande. Prefixe `re:` pour une expression reguliere |
 | `init_script` | Voir ci-dessous |
+| `init_condition` | Optionnel. `absent` (defaut), `running` ou `always` : condition evaluee a l'echeance du delai d'initialisation |
 | `start_script` | Execute a l'apparition du processus |
 | `stop_script` | Execute a sa disparition |
 | `init_delay_seconds` | Optionnel. Surcharge le delai global pour cette regle |
@@ -206,16 +219,21 @@ que pour les processus dont le nom correspond deja, puis mise en cache.
 
 ### Le script d'initialisation
 
-`init_script` repond au cas « au demarrage de la machine, si l'application
-n'est pas la, fais quelque chose ».
+`init_script` repond au cas « au demarrage de la machine, fais quelque chose
+selon l'etat de l'application ».
 
 * La fenetre d'initialisation est armee **au demarrage de ProcWatch**, et
   uniquement a ce moment-la.
-* Si le processus est detecte pendant le delai (`init_delay_seconds`, 10 s par
-  defaut), l'init est **annulee** ; c'est `start_script` qui joue son role
-  normal.
-* Si le delai s'ecoule sans que le processus apparaisse, `init_script` est
-  execute **une seule fois**.
+* A l'echeance du delai (`init_delay_seconds`, 10 s par defaut), la condition
+  `init_condition` est evaluee **une seule fois**, puis la fenetre se ferme
+  definitivement :
+
+| `init_condition` | Le script part... |
+|------------------|-------------------|
+| `absent` (defaut) | seulement si le processus est toujours absent. Son apparition pendant le delai annule l'init : c'est `start_script` qui joue son role normal |
+| `running` | seulement si le processus est present a l'echeance |
+| `always` | dans tous les cas, presence ou non |
+
 * Recharger la configuration ne rouvre pas la fenetre : seul un redemarrage de
   l'application le fait. Le bouton **Tester** du formulaire permet de valider
   le script entre-temps.
@@ -237,6 +255,11 @@ Le mode de lancement est deduit de l'extension : `.bat` et `.cmd` passent par
 fichier est confiee a `cmd.exe`, ce qui couvre les commandes internes.
 
 Le repertoire de travail est celui du script, sauf indication contraire.
+
+Un script qui laisse derriere lui un **programme resident**
+(`start "" /B MonOutil.exe`) est considere termine des que le script lui-meme
+rend la main : ProcWatch n'attend pas la fermeture du programme lance, ni pour
+le journal, ni pour le bouton **Tester**, qui le signale dans son compte rendu.
 
 ---
 

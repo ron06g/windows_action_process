@@ -75,6 +75,7 @@ func New(deps Deps) (*App, error) {
 	}
 
 	a := &App{deps: deps, rulesModel: &rulesModel{}}
+	a.rulesModel.setEnabled = a.setRuleEnabled
 
 	if icon, err := loadIcon(); err != nil {
 		deps.Log.Warn("icone indisponible", "erreur", err)

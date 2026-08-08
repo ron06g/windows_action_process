@@ -33,6 +33,9 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 		titleLE   *walk.LineEdit
 		filterLE  *walk.LineEdit
 		initLE    *walk.LineEdit
+		absentRB  *walk.RadioButton
+		runningRB *walk.RadioButton
+		alwaysRB  *walk.RadioButton
 		startLE   *walk.LineEdit
 		stopLE    *walk.LineEdit
 		delayNE   *walk.NumberEdit
@@ -80,6 +83,19 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 		_ = filterLE.SetText(choice.CmdFilter)
 	}
 
+	// initCondition lit le groupe de boutons radio. Checked() interroge le
+	// controle lui-meme : l'exclusion mutuelle est assuree par Windows.
+	initCondition := func() config.InitCondition {
+		switch {
+		case alwaysRB != nil && alwaysRB.Checked():
+			return config.InitAlways
+		case runningRB != nil && runningRB.Checked():
+			return config.InitIfRunning
+		default:
+			return config.InitIfAbsent
+		}
+	}
+
 	save := func() {
 		w := in
 		w.Name = strings.TrimSpace(nameLE.Text())
@@ -87,6 +103,7 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 		w.WindowTitle = strings.TrimSpace(titleLE.Text())
 		w.CmdFilter = strings.TrimSpace(filterLE.Text())
 		w.InitScript = strings.TrimSpace(initLE.Text())
+		w.InitCondition = initCondition()
 		w.StartScript = strings.TrimSpace(startLE.Text())
 		w.StopScript = strings.TrimSpace(stopLE.Text())
 		w.InitDelaySeconds = int(delayNE.Value())
@@ -111,13 +128,13 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 		dlg.Accept()
 	}
 
-	if _, err := (Dialog{
+	form := Dialog{
 		AssignTo:      &dlg,
 		Title:         title,
 		Icon:          iconProp(d.icon),
 		DefaultButton: &acceptPB,
 		CancelButton:  &cancelPB,
-		MinSize:       Size{Width: 680, Height: 430},
+		MinSize:       Size{Width: 700, Height: 470},
 		Layout:        VBox{},
 		Children: []Widget{
 
@@ -158,6 +175,21 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 					PushButton{Text: "Parcourir...", OnClicked: browse(func() *walk.LineEdit { return initLE }, "Script d'initialisation")},
 					PushButton{Text: "Tester", OnClicked: test(func() *walk.LineEdit { return initLE }, "init")},
 
+					// Les trois boutons radio doivent etre des enfants
+					// consecutifs d'un meme conteneur : c'est ce qui les
+					// constitue en groupe exclusif.
+					Label{Text: "Declencher :"},
+					Composite{
+						Layout:     HBox{MarginsZero: true},
+						ColumnSpan: 3,
+						Children: []Widget{
+							RadioButton{AssignTo: &absentRB, Text: "si le processus est absent"},
+							RadioButton{AssignTo: &runningRB, Text: "si le processus est en cours"},
+							RadioButton{AssignTo: &alwaysRB, Text: "a chaque demarrage"},
+							HSpacer{},
+						},
+					},
+
 					Label{Text: "Demarrage :"},
 					LineEdit{AssignTo: &startLE, Text: in.StartScript},
 					PushButton{Text: "Parcourir...", OnClicked: browse(func() *walk.LineEdit { return startLE }, "Script de demarrage")},
@@ -176,9 +208,14 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 						MaxValue: float64(config.MaxInitDelaySeconds),
 						Decimals: 0,
 					},
+					Label{Text: "0 = delai global", ColumnSpan: 2},
+
+					// La ligne complete : un libelle place dans les colonnes des
+					// boutons serait tronque par la grille.
+					Label{Text: ""},
 					Label{
-						Text:       "0 = valeur globale. Le script d'initialisation ne part qu'au demarrage de ProcWatch, si le processus reste absent pendant ce delai.",
-						ColumnSpan: 2,
+						Text:       "Le script d'initialisation ne part qu'au demarrage de ProcWatch, ce delai ecoule.",
+						ColumnSpan: 3,
 					},
 				},
 			},
@@ -194,10 +231,27 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 				},
 			},
 		},
-	}).Run(owner); err != nil {
+	}
+
+	// Create puis Run, plutot que Run seul : un bouton radio n'a pas de
+	// propriete declarative d'etat initial, il faut le cocher une fois les
+	// widgets construits. Create ne retourne qu'une erreur, la ou Run en
+	// retourne deux.
+	if err := form.Create(owner); err != nil {
 		showError(owner, "Formulaire de suivi", err)
 		return in, false
 	}
+
+	switch in.InitCondition.Normalized() {
+	case config.InitAlways:
+		alwaysRB.SetChecked(true)
+	case config.InitIfRunning:
+		runningRB.SetChecked(true)
+	default:
+		absentRB.SetChecked(true)
+	}
+
+	dlg.Run()
 
 	return result, accepted
 }
@@ -231,6 +285,10 @@ func testScript(owner walk.Form, d dialogDeps, w config.Watcher, command, label 
 		owner.Synchronize(func() {
 			report := fmt.Sprintf("Commande : %s\nMode : %s\nDuree : %s\nCode de sortie : %d",
 				command, res.Plan.Kind.String(), res.Duration.Round(time.Millisecond), res.ExitCode)
+			if res.Detached {
+				report += "\n\nLe script a laisse un programme actif en arriere-plan ; " +
+					"il continue de tourner apres la fin du test."
+			}
 			if res.Output != "" {
 				report += "\n\nSortie :\n" + truncate(res.Output, 1200)
 			}

@@ -55,10 +55,10 @@ type Engine struct {
 	now    func() time.Time
 
 	// Etat detenu exclusivement par la goroutine de boucle.
-	cfg    config.Config
-	order  []*watcherState
-	byID   map[string]*watcherState
-	index  map[string][]*watcherState
+	cfg           config.Config
+	order         []*watcherState
+	byID          map[string]*watcherState
+	index         map[string][]*watcherState
 	lastListError string
 
 	enabled atomic.Bool
@@ -379,7 +379,8 @@ func (e *Engine) applyConfig(cfg config.Config, initialStart bool) {
 			if st.initPending {
 				e.log.Info("fenetre d'initialisation armee",
 					"regle", st.cfg.Name,
-					"delai", cfg.InitDelayFor(st.cfg).String())
+					"delai", cfg.InitDelayFor(st.cfg).String(),
+					"condition", string(st.cfg.InitCondition.Normalized()))
 			}
 		}
 	}
@@ -495,6 +496,10 @@ func (e *Engine) evaluate(st *watcherState, now time.Time) {
 	}
 
 	matched := st.matches > 0
+	cond := st.cfg.InitCondition.Normalized()
+	// Seule la condition "absent" perd son objet des que le processus se
+	// manifeste : les deux autres attendent l'echeance pour se prononcer.
+	cancelInitOnDetection := cond == config.InitIfAbsent
 
 	switch {
 	case !st.primed:
@@ -503,7 +508,9 @@ func (e *Engine) evaluate(st *watcherState, now time.Time) {
 		st.primed = true
 		st.running = matched
 		if matched {
-			st.initPending = false
+			if cancelInitOnDetection {
+				st.initPending = false
+			}
 			if e.cfg.FireOnInitialState {
 				e.fire(st, EventStart, now, false)
 			} else {
@@ -514,7 +521,9 @@ func (e *Engine) evaluate(st *watcherState, now time.Time) {
 
 	case matched && !st.running:
 		st.running = true
-		st.initPending = false
+		if cancelInitOnDetection {
+			st.initPending = false
+		}
 		e.fire(st, EventStart, now, false)
 
 	case !matched && st.running:
@@ -522,11 +531,29 @@ func (e *Engine) evaluate(st *watcherState, now time.Time) {
 		e.fire(st, EventStop, now, false)
 	}
 
-	// Fenetre d'initialisation : le processus ne s'est pas manifeste dans le
-	// delai imparti apres le demarrage de ProcWatch.
-	if st.initPending && !st.running && !now.Before(st.initDeadline) {
+	// Fenetre d'initialisation : a l'echeance, la condition choisie tranche,
+	// une fois pour toutes.
+	if st.initPending && !now.Before(st.initDeadline) {
 		st.initPending = false
-		e.fire(st, EventInit, now, false)
+		if initConditionMet(cond, st.running) {
+			e.fire(st, EventInit, now, false)
+		} else {
+			e.log.Debug("fenetre d'initialisation close sans declenchement",
+				"regle", st.cfg.Name, "condition", string(cond), "en_cours", st.running)
+		}
+	}
+}
+
+// initConditionMet confronte la condition choisie a l'etat du processus au
+// moment de l'echeance.
+func initConditionMet(cond config.InitCondition, running bool) bool {
+	switch cond {
+	case config.InitAlways:
+		return true
+	case config.InitIfRunning:
+		return running
+	default:
+		return !running
 	}
 }
 
@@ -577,7 +604,14 @@ func (e *Engine) notify(st *watcherState, kind EventKind) {
 	var message string
 	switch kind {
 	case EventInit:
-		message = st.cfg.ProcessBaseName() + " absent au demarrage : script d'initialisation lance."
+		switch st.cfg.InitCondition.Normalized() {
+		case config.InitAlways:
+			message = "Demarrage de ProcWatch : script d'initialisation lance."
+		case config.InitIfRunning:
+			message = st.cfg.ProcessBaseName() + " present au demarrage : script d'initialisation lance."
+		default:
+			message = st.cfg.ProcessBaseName() + " absent au demarrage : script d'initialisation lance."
+		}
 	case EventStart:
 		message = st.cfg.ProcessBaseName() + " detecte : script de demarrage lance."
 	case EventStop:

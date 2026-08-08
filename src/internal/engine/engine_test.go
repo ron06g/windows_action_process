@@ -233,6 +233,87 @@ func TestInitScriptSkippedWhenProcessPresentAtStartup(t *testing.T) {
 	h.assertCommands(t)
 }
 
+func TestInitConditionAlwaysFiresWhateverTheState(t *testing.T) {
+	w := watcher()
+	w.InitCondition = config.InitAlways
+
+	cfg := baseConfig(w)
+	cfg.InitDelaySeconds = 10
+
+	h := newHarness(t, cfg)
+	h.prober.set(processes("game.exe")...) // le processus est la des le depart
+
+	h.engine.tick()
+	h.assertCommands(t) // rien avant l'echeance
+
+	h.advance(11 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "init.bat")
+
+	// Une seule fois, comme pour les autres conditions.
+	h.advance(30 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "init.bat")
+}
+
+func TestInitConditionAlwaysSurvivesAnApparition(t *testing.T) {
+	w := watcher()
+	w.InitCondition = config.InitAlways
+
+	cfg := baseConfig(w)
+	cfg.InitDelaySeconds = 10
+
+	h := newHarness(t, cfg)
+	h.engine.tick()
+
+	// L'apparition du processus ne referme plus la fenetre d'initialisation.
+	h.advance(4 * time.Second)
+	h.prober.set(processes("game.exe")...)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat")
+
+	h.advance(7 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat", "init.bat")
+}
+
+func TestInitConditionRunningFiresOnlyWhenProcessPresent(t *testing.T) {
+	w := watcher()
+	w.InitCondition = config.InitIfRunning
+
+	cfg := baseConfig(w)
+	cfg.InitDelaySeconds = 10
+
+	h := newHarness(t, cfg)
+	h.prober.set(processes("game.exe")...)
+
+	h.engine.tick()
+	h.advance(11 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "init.bat")
+}
+
+func TestInitConditionRunningSkippedWhenProcessAbsent(t *testing.T) {
+	w := watcher()
+	w.InitCondition = config.InitIfRunning
+
+	cfg := baseConfig(w)
+	cfg.InitDelaySeconds = 10
+
+	h := newHarness(t, cfg)
+
+	h.engine.tick()
+	h.advance(11 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t)
+
+	// La fenetre est close : une apparition ulterieure ne rejoue pas l'init.
+	h.prober.set(processes("game.exe")...)
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat")
+}
+
 func TestPerWatcherInitDelayOverridesGlobal(t *testing.T) {
 	w := watcher()
 	w.InitDelaySeconds = 30

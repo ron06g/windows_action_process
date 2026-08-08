@@ -1,7 +1,9 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -69,6 +71,11 @@ func (s *Store) Load() ([]string, error) {
 		return nil, fmt.Errorf("lecture de %s : %w", s.path, err)
 	}
 
+	data, err = stripBOM(data)
+	if err != nil {
+		return nil, fmt.Errorf("lecture de %s : %w", s.path, err)
+	}
+
 	// L'unmarshal se fait par-dessus les valeurs par defaut : une cle absente
 	// conserve sa valeur par defaut au lieu de retomber a zero.
 	cfg := Default()
@@ -123,6 +130,28 @@ func (s *Store) Update(mutate func(*Config) error) error {
 		return err
 	}
 	return s.Save(next)
+}
+
+// Marques d'ordre des octets qu'un editeur de texte peut placer en tete du
+// fichier. Le bloc-notes propose encore les trois.
+var (
+	bomUTF8    = []byte{0xEF, 0xBB, 0xBF}
+	bomUTF16LE = []byte{0xFF, 0xFE}
+	bomUTF16BE = []byte{0xFE, 0xFF}
+)
+
+// stripBOM retire la marque UTF-8, que l'analyseur JSON refuse alors que le
+// reste du fichier est parfaitement valide. Les encodages UTF-16 sont hors de
+// portee : le dire explicitement vaut mieux que de laisser remonter un
+// "invalid character" incomprehensible.
+func stripBOM(data []byte) ([]byte, error) {
+	switch {
+	case bytes.HasPrefix(data, bomUTF8):
+		return data[len(bomUTF8):], nil
+	case bytes.HasPrefix(data, bomUTF16LE), bytes.HasPrefix(data, bomUTF16BE):
+		return nil, errors.New("le fichier est encode en UTF-16 ; reenregistrez-le en UTF-8")
+	}
+	return data, nil
 }
 
 func (s *Store) notify(cfg Config) {

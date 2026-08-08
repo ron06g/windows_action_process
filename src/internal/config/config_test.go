@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -83,6 +84,32 @@ func TestNormalizeClampsAndRepairs(t *testing.T) {
 	}
 }
 
+func TestNormalizeInitCondition(t *testing.T) {
+	cfg := Config{
+		Watchers: []Watcher{
+			{ID: "rule-001", Name: "Vide", ProcessName: "a.exe", Enabled: true},
+			{ID: "rule-002", Name: "Casse", ProcessName: "b.exe", InitCondition: " Running ", Enabled: true},
+			{ID: "rule-003", Name: "Inconnue", ProcessName: "c.exe", InitCondition: "parfois", Enabled: true},
+		},
+	}
+
+	cfg.Normalize()
+
+	// La cle absente reste absente du fichier et vaut "absent" a l'usage.
+	if got := cfg.Watchers[0].InitCondition; got != "" {
+		t.Fatalf("condition vide modifiee : %q", got)
+	}
+	if got := cfg.Watchers[0].InitCondition.Normalized(); got != InitIfAbsent {
+		t.Fatalf("condition par defaut = %q, attendu %q", got, InitIfAbsent)
+	}
+	if got := cfg.Watchers[1].InitCondition; got != InitIfRunning {
+		t.Fatalf("condition non normalisee : %q", got)
+	}
+	if got := cfg.Watchers[2].InitCondition; got != InitIfAbsent {
+		t.Fatalf("condition inconnue non corrigee : %q", got)
+	}
+}
+
 func TestValidate(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -107,10 +134,10 @@ func TestValidate(t *testing.T) {
 
 func TestProcessBaseName(t *testing.T) {
 	cases := map[string]string{
-		`steam.exe`:                       "steam.exe",
+		`steam.exe`:                        "steam.exe",
 		`C:\Program Files\Steam\steam.exe`: "steam.exe",
-		`"C:/jeux/app.exe"`:               "app.exe",
-		``:                                "",
+		`"C:/jeux/app.exe"`:                "app.exe",
+		``:                                 "",
 	}
 	for in, want := range cases {
 		if got := (Watcher{ProcessName: in}).ProcessBaseName(); got != want {
@@ -175,6 +202,42 @@ func TestStoreRoundTripAndBackup(t *testing.T) {
 	}
 	if _, err := os.Stat(path + ".bak"); err != nil {
 		t.Fatalf("sauvegarde .bak absente : %v", err)
+	}
+}
+
+func TestLoadAcceptsUTF8BOM(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+
+	// Ce que produit un editeur regle sur "UTF-8 avec BOM".
+	body := append([]byte{0xEF, 0xBB, 0xBF}, []byte(`{"poll_interval_seconds":4,"watchers":[]}`)...)
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		t.Fatalf("ecriture : %v", err)
+	}
+
+	store := NewStore(path, nil)
+	if _, err := store.Load(); err != nil {
+		t.Fatalf("une marque UTF-8 ne doit pas empecher la lecture : %v", err)
+	}
+	if got := store.Config().PollIntervalSeconds; got != 4 {
+		t.Fatalf("intervalle relu = %d, attendu 4", got)
+	}
+}
+
+func TestLoadReportsUTF16Clearly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+
+	if err := os.WriteFile(path, []byte{0xFF, 0xFE, 0x7B, 0x00, 0x7D, 0x00}, 0o644); err != nil {
+		t.Fatalf("ecriture : %v", err)
+	}
+
+	_, err := NewStore(path, nil).Load()
+	if err == nil {
+		t.Fatal("un fichier UTF-16 doit etre refuse")
+	}
+	if !strings.Contains(err.Error(), "UTF-16") {
+		t.Fatalf("message peu explicite : %v", err)
 	}
 }
 

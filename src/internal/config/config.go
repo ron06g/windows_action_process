@@ -55,6 +55,45 @@ type Config struct {
 	Watchers []Watcher `json:"watchers"`
 }
 
+// InitCondition decide du sort du script d'initialisation lorsque la fenetre
+// d'initialisation arrive a echeance, au demarrage de ProcWatch.
+type InitCondition string
+
+const (
+	// InitIfAbsent ne declenche le script que si le processus est toujours
+	// absent. Comportement historique, applique quand la cle est absente.
+	InitIfAbsent InitCondition = "absent"
+	// InitAlways declenche le script quel que soit l'etat du processus.
+	InitAlways InitCondition = "always"
+	// InitIfRunning ne declenche le script que si le processus est present.
+	InitIfRunning InitCondition = "running"
+)
+
+// Normalized ramene une valeur libre, saisie a la main dans le JSON, a l'une
+// des trois conditions connues.
+func (c InitCondition) Normalized() InitCondition {
+	switch InitCondition(strings.ToLower(strings.TrimSpace(string(c)))) {
+	case InitAlways:
+		return InitAlways
+	case InitIfRunning:
+		return InitIfRunning
+	default:
+		return InitIfAbsent
+	}
+}
+
+// Label retourne le libelle affiche dans l'interface et le journal.
+func (c InitCondition) Label() string {
+	switch c.Normalized() {
+	case InitAlways:
+		return "a chaque demarrage"
+	case InitIfRunning:
+		return "si le processus est en cours"
+	default:
+		return "si le processus est absent"
+	}
+}
+
 // Watcher est une regle de surveillance : un processus cible et les scripts a
 // declencher sur ses transitions d'etat.
 type Watcher struct {
@@ -70,8 +109,11 @@ type Watcher struct {
 	// sous-chaine insensible a la casse, ou expression reguliere avec "re:".
 	WindowTitle string `json:"window_title,omitempty"`
 	// InitScript est execute une seule fois, InitDelaySeconds apres le
-	// demarrage de ProcWatch, si le processus n'a pas ete detecte entre-temps.
+	// demarrage de ProcWatch, selon la condition InitCondition.
 	InitScript string `json:"init_script,omitempty"`
+	// InitCondition choisit le cas de declenchement de InitScript. Vide vaut
+	// "absent", le comportement historique.
+	InitCondition InitCondition `json:"init_condition,omitempty"`
 	// StartScript est execute a l'apparition du processus.
 	StartScript string `json:"start_script"`
 	// StopScript est execute a sa disparition.
@@ -252,6 +294,16 @@ func (c *Config) Normalize() []string {
 			if w.Name == "" {
 				w.Name = w.ID
 			}
+		}
+		switch cond := InitCondition(strings.ToLower(strings.TrimSpace(string(w.InitCondition)))); cond {
+		case "":
+			// Cle absente : la condition par defaut s'applique sans l'ecrire.
+		case InitIfAbsent, InitAlways, InitIfRunning:
+			w.InitCondition = cond
+		default:
+			fixes = append(fixes, fmt.Sprintf("regle %q : init_condition=%q inconnu, %q applique",
+				w.Name, string(w.InitCondition), string(InitIfAbsent)))
+			w.InitCondition = InitIfAbsent
 		}
 		if w.InitDelaySeconds < 0 || w.InitDelaySeconds > MaxInitDelaySeconds {
 			fixes = append(fixes, fmt.Sprintf("regle %q : init_delay_seconds=%d invalide, delai global applique", w.Name, w.InitDelaySeconds))
