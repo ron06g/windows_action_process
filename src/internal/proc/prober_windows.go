@@ -15,17 +15,31 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+var (
+	user32                   = windows.NewLazySystemDLL("user32.dll")
+	procGetWindowTextW       = user32.NewProc("GetWindowTextW")
+	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
+)
+
 // systemProber interroge le noyau Windows.
 //
-// L'enumeration s'appuie sur Toolhelp32 : elle est peu couteuse et n'exige
-// aucun privilege particulier. La lecture des lignes de commande, elle, ouvre
-// chaque processus vise ; elle n'est donc effectuee qu'a la demande et son
-// resultat est mis en cache pour toute la duree de vie du processus observe.
+// L'enumeration des processus s'appuie sur Toolhelp32 : elle est peu couteuse
+// et n'exige aucun privilege particulier. La lecture des lignes de commande,
+// elle, ouvre chaque processus vise ; elle n'est donc effectuee qu'a la demande
+// et son resultat est mis en cache pour toute la duree de vie du processus
+// observe.
 type systemProber struct {
 	log *slog.Logger
 
 	mu    sync.Mutex
 	cache map[int32]cmdlineEntry
+
+	// L'enumeration des fenetres reutilise une unique fonction de rappel :
+	// windows.NewCallback alloue un tremplin qui n'est jamais libere, en creer
+	// un par appel epuiserait le quota du processus.
+	windowsMu  sync.Mutex
+	windowsCB  uintptr
+	windowsBuf []Window
 }
 
 type cmdlineEntry struct {
@@ -38,7 +52,9 @@ func NewSystemProber(log *slog.Logger) Prober {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &systemProber{log: log, cache: make(map[int32]cmdlineEntry, 256)}
+	p := &systemProber{log: log, cache: make(map[int32]cmdlineEntry, 256)}
+	p.windowsCB = windows.NewCallback(p.collectWindow)
+	return p
 }
 
 // List enumere les processus via un instantane Toolhelp32.
@@ -66,7 +82,11 @@ func (p *systemProber) List() ([]Process, error) {
 		name := windows.UTF16ToString(entry.ExeFile[:])
 		if name != "" {
 			pid := int32(entry.ProcessID)
-			out = append(out, Process{PID: pid, Name: name})
+			out = append(out, Process{
+				PID:       pid,
+				Name:      name,
+				ParentPID: int32(entry.ParentProcessID),
+			})
 			alive[pid] = struct{}{}
 		}
 
@@ -108,6 +128,60 @@ func (p *systemProber) Cmdline(pid int32) (string, error) {
 	p.mu.Unlock()
 
 	return value, err
+}
+
+// Windows enumere les fenetres de premier niveau visibles et titrees.
+func (p *systemProber) Windows() ([]Window, error) {
+	p.windowsMu.Lock()
+	defer p.windowsMu.Unlock()
+
+	p.windowsBuf = p.windowsBuf[:0]
+
+	if err := windows.EnumWindows(p.windowsCB, nil); err != nil && len(p.windowsBuf) == 0 {
+		return nil, fmt.Errorf("enumeration des fenetres : %w", err)
+	}
+
+	out := make([]Window, len(p.windowsBuf))
+	copy(out, p.windowsBuf)
+	return out, nil
+}
+
+// collectWindow est la fonction de rappel de EnumWindows. Elle retourne
+// toujours 1 pour poursuivre l'enumeration.
+func (p *systemProber) collectWindow(hwnd windows.HWND, _ uintptr) uintptr {
+	if !windows.IsWindowVisible(hwnd) {
+		return 1
+	}
+	title := windowText(hwnd)
+	if title == "" {
+		return 1
+	}
+
+	var pid uint32
+	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err != nil || pid == 0 {
+		return 1
+	}
+
+	p.windowsBuf = append(p.windowsBuf, Window{PID: int32(pid), Title: title})
+	return 1
+}
+
+func windowText(hwnd windows.HWND) string {
+	length, _, _ := procGetWindowTextLengthW.Call(uintptr(hwnd))
+	if length == 0 {
+		return ""
+	}
+
+	buf := make([]uint16, length+1)
+	copied, _, _ := procGetWindowTextW.Call(
+		uintptr(hwnd),
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)),
+	)
+	if copied == 0 {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:copied])
 }
 
 func readCmdline(pid int32) (string, error) {

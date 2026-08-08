@@ -30,6 +30,7 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 		dlg       *walk.Dialog
 		nameLE    *walk.LineEdit
 		procLE    *walk.LineEdit
+		titleLE   *walk.LineEdit
 		filterLE  *walk.LineEdit
 		initLE    *walk.LineEdit
 		startLE   *walk.LineEdit
@@ -65,21 +66,25 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 		}
 	}
 
-	pickProcess := func() {
-		choice, ok := runProcessPicker(dlg, d)
+	searchProcess := func() {
+		choice, ok := runProcessSearch(dlg, d, processChoice{
+			Process:     procLE.Text(),
+			WindowTitle: titleLE.Text(),
+			CmdFilter:   filterLE.Text(),
+		})
 		if !ok {
 			return
 		}
-		_ = procLE.SetText(choice.Name)
-		if choice.Cmdline != "" && hintLB != nil {
-			_ = hintLB.SetText("Observe : " + truncate(choice.Cmdline, 100))
-		}
+		_ = procLE.SetText(choice.Process)
+		_ = titleLE.SetText(choice.WindowTitle)
+		_ = filterLE.SetText(choice.CmdFilter)
 	}
 
 	save := func() {
 		w := in
 		w.Name = strings.TrimSpace(nameLE.Text())
 		w.ProcessName = strings.TrimSpace(procLE.Text())
+		w.WindowTitle = strings.TrimSpace(titleLE.Text())
 		w.CmdFilter = strings.TrimSpace(filterLE.Text())
 		w.InitScript = strings.TrimSpace(initLE.Text())
 		w.StartScript = strings.TrimSpace(startLE.Text())
@@ -91,9 +96,13 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 			showWarning(dlg, "Saisie incomplete", err.Error())
 			return
 		}
-		if _, err := proc.NewMatcher(w.ProcessName, w.CmdFilter); err != nil {
+		if _, err := proc.NewMatcher(proc.Criteria{
+			ProcessName: w.ProcessName,
+			CmdFilter:   w.CmdFilter,
+			WindowTitle: w.WindowTitle,
+		}); err != nil {
 			showWarning(dlg, "Critere invalide",
-				"Le filtre d'arguments n'est pas exploitable :\n\n"+err.Error())
+				"Les criteres de detection ne sont pas exploitables :\n\n"+err.Error())
 			return
 		}
 
@@ -121,15 +130,19 @@ func runWatcherDialog(owner walk.Form, d dialogDeps, in config.Watcher, isNew bo
 
 					Label{Text: "Processus :"},
 					LineEdit{AssignTo: &procLE, Text: in.ProcessName},
-					PushButton{Text: "Selectionner un processus...", OnClicked: pickProcess},
+					PushButton{Text: "Rechercher un processus...", OnClicked: searchProcess},
+
+					Label{Text: "Titre de fenetre :"},
+					LineEdit{AssignTo: &titleLE, Text: in.WindowTitle, ColumnSpan: 2},
 
 					Label{Text: "Filtre arguments :"},
 					LineEdit{AssignTo: &filterLE, Text: in.CmdFilter, ColumnSpan: 2},
 
 					Label{Text: ""},
 					Label{
-						AssignTo:   &hintLB,
-						Text:       "Optionnel. Texte contenu dans la ligne de commande (ex. -bigpicture), ou \"re:\" suivi d'une expression reguliere.",
+						AssignTo: &hintLB,
+						Text: "Titre et arguments sont optionnels et cumulatifs. Sous-chaine insensible a la casse, " +
+							"ou \"re:\" suivi d'une expression reguliere.",
 						ColumnSpan: 2,
 					},
 				},

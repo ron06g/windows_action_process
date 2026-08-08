@@ -12,6 +12,7 @@
       "id": "rule-001",
       "name": "Steam Big Picture TV Switch",
       "process_name": "steam.exe",
+      "window_title": "",
       "cmd_filter": "-bigpicture",
       "init_script": "",
       "start_script": "C:\\Tools\\DisplaySwitch\\tv_on.bat",
@@ -27,6 +28,16 @@
       "start_script": "",
       "stop_script": "C:\\Tools\\VPN\\notify_down.bat",
       "init_delay_seconds": 15,
+      "enabled": false
+    },
+    {
+      "id": "rule-003",
+      "name": "Document de production ouvert",
+      "process_name": "EXCEL.EXE",
+      "window_title": "re:^Production_\\d{4}",
+      "init_script": "",
+      "start_script": "C:\\Tools\\Backup\\lock_share.bat",
+      "stop_script": "C:\\Tools\\Backup\\unlock_share.bat",
       "enabled": false
     }
   ]

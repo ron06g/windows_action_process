@@ -62,13 +62,13 @@ degradaient l'empreinte d'environ 1,5 Mo au lieu de l'ameliorer.
 L'executable se lance en arriere-plan : **son icone apparait dans la zone de
 notification**, a cote de l'horloge.
 
-* **Clic gauche** sur l'icone : ouvre le gestionnaire de regles.
+* **Clic gauche** sur l'icone : ouvre la fenetre principale.
 * **Clic droit** : menu complet.
 
 | Entree de menu | Role |
 |----------------|------|
+| Ouvrir ProcWatch | Affiche la fenetre principale |
 | Ajouter un suivi... | Formulaire de creation d'une regle |
-| Gerer les regles... | Liste, etat temps reel, modification, duplication, suppression |
 | Surveillance active | Suspend ou reprend la surveillance globale |
 | Notifications | Active ou coupe les bulles d'information |
 | Demarrer avec Windows | Gere la cle de registre `HKCU\...\Run` |
@@ -76,12 +76,42 @@ notification**, a cote de l'horloge.
 | Editer config.json... | Ouvre le fichier dans l'editeur par defaut |
 | Ouvrir le journal... | Ouvre `ProcWatch.log` |
 | A propos | Version et emplacements |
-| Quitter | Arrete la surveillance et ferme l'application |
+| Quitter | **Seul** moyen d'arreter l'application |
 
-Le formulaire de suivi propose un **selecteur de processus** (liste des
-processus en cours, filtrable, avec affichage de la ligne de commande), un
-bouton **Parcourir** pour chaque script et un bouton **Tester** qui execute
-immediatement le script et affiche son compte rendu.
+### La fenetre principale
+
+Elle liste les regles avec leur etat en temps reel et permet de les ajouter,
+modifier, dupliquer, activer ou supprimer.
+
+* Quand elle est affichee, elle possede **son bouton dans la barre des taches**.
+* **Fermer** (bouton ou croix) ne fait que la masquer : la surveillance
+  continue et l'icone reste dans la zone de notification.
+* L'application ne s'arrete que par **Quitter** dans le menu de l'icone.
+
+### Le formulaire de suivi
+
+Trois criteres de detection, cumulatifs : **processus**, **titre de fenetre** et
+**filtre d'arguments**. Chaque script dispose d'un bouton **Parcourir** et d'un
+bouton **Tester** qui l'execute immediatement et affiche son compte rendu.
+
+### La fenetre de recherche de processus
+
+Ouverte par **Rechercher un processus...**, elle sert a mettre au point les
+criteres avant de les enregistrer :
+
+* **arborescence depliable** des processus actifs, parents et enfants ;
+* **details** du processus selectionne : PID, parent, nombre d'enfants, ligne
+  de commande complete, liste de ses fenetres ;
+* les trois champs en haut **filtrent l'arborescence en temps reel** et
+  affichent le nombre de processus correspondants : c'est le moyen de verifier
+  qu'un critere isole bien la cible voulue, et rien d'autre ;
+* **Reporter la selection** remplit les champs depuis le processus choisi ;
+* **Appliquer** transfere les trois criteres dans le formulaire de suivi.
+
+Les champs appliquent exactement les memes regles que le moteur de
+surveillance : ce qui est teste ici est litteralement ce que la surveillance
+fera. La resolution des lignes de commande est paresseuse - seuls les processus
+deja retenus sur le nom et le titre sont ouverts.
 
 ### Emplacement des fichiers
 
@@ -118,6 +148,7 @@ Autres options : `-loglevel debug`, `-allow-multiple`, `-console`, `-version`.
       "id": "rule-001",
       "name": "Steam Big Picture TV Switch",
       "process_name": "steam.exe",
+      "window_title": "",
       "cmd_filter": "-bigpicture",
       "init_script": "",
       "start_script": "C:\\Tools\\DisplaySwitch\\tv_on.bat",
@@ -148,12 +179,30 @@ Autres options : `-loglevel debug`, `-allow-multiple`, `-console`, `-version`.
 | `id` | Identifiant unique, genere automatiquement |
 | `name` | Libelle affiche |
 | `process_name` | `steam.exe`, `steam`, ou un chemin complet : seul le nom de fichier compte, sans distinction de casse |
+| `window_title` | Optionnel. Texte contenu dans le titre d'une des fenetres du processus. Prefixe `re:` pour une expression reguliere |
 | `cmd_filter` | Optionnel. Texte contenu dans la ligne de commande. Prefixe `re:` pour une expression reguliere |
 | `init_script` | Voir ci-dessous |
 | `start_script` | Execute a l'apparition du processus |
 | `stop_script` | Execute a sa disparition |
 | `init_delay_seconds` | Optionnel. Surcharge le delai global pour cette regle |
 | `enabled` | Absent, la regle est consideree active |
+
+### Les criteres de detection
+
+Les trois criteres sont **cumulatifs** : un processus doit satisfaire tous ceux
+qui sont renseignes.
+
+* `process_name` seul suffit dans la majorite des cas.
+* `window_title` distingue deux usages d'un meme programme : un document
+  precis ouvert dans le bloc-notes, une page particuliere dans un navigateur.
+  Seules les fenetres **visibles et titrees** sont examinees ; une fenetre
+  reduite reste visible au sens de Windows et continue donc de correspondre.
+* `cmd_filter` distingue selon les arguments de lancement (`-bigpicture`).
+
+Ces criteres coutent des ressources differentes, ce dont le moteur tient
+compte : le nom est gratuit, les fenetres sont enumerees une seule fois par
+cycle et uniquement si une regle en a besoin, la ligne de commande n'est lue
+que pour les processus dont le nom correspond deja, puis mise en cache.
 
 ### Le script d'initialisation
 

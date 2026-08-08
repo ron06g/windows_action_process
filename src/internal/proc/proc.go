@@ -14,6 +14,18 @@ import (
 type Process struct {
 	PID  int32
 	Name string
+	// ParentPID permet de reconstituer l'arborescence des processus.
+	ParentPID int32
+}
+
+// Window est une fenetre de premier niveau appartenant a un processus.
+//
+// Seules les fenetres visibles et pourvues d'un titre sont retournees : ce
+// sont celles que l'utilisateur voit et designe. Une fenetre reduite reste
+// visible au sens de Windows, elle continue donc de satisfaire un critere.
+type Window struct {
+	PID   int32
+	Title string
 }
 
 // Lister enumere les processus en cours d'execution.
@@ -29,30 +41,103 @@ type CmdlineResolver interface {
 	Cmdline(pid int32) (string, error)
 }
 
-// Prober regroupe les deux capacites.
+// WindowLister enumere les fenetres de premier niveau du bureau.
+type WindowLister interface {
+	Windows() ([]Window, error)
+}
+
+// Prober regroupe les trois capacites.
 type Prober interface {
 	Lister
 	CmdlineResolver
+	WindowLister
 }
 
-// RegexPrefix, place en tete d'un filtre d'arguments, indique que le reste de
-// la chaine est une expression reguliere plutot qu'une simple sous-chaine.
+// RegexPrefix, place en tete d'un critere textuel, indique que le reste de la
+// chaine est une expression reguliere plutot qu'une simple sous-chaine.
 const RegexPrefix = "re:"
+
+// Criteria regroupe les criteres de detection d'une regle. La structure evite
+// d'avoir a modifier la signature de NewMatcher a chaque nouveau critere.
+type Criteria struct {
+	ProcessName string
+	CmdFilter   string
+	WindowTitle string
+}
+
+// TextFilter applique un critere textuel : sous-chaine insensible a la casse,
+// ou expression reguliere si le critere est prefixe par "re:".
+//
+// Le type est exporte pour que la fenetre de recherche de l'interface applique
+// exactement les memes regles que le moteur : ce que l'utilisateur teste est
+// alors litteralement ce que la surveillance fera.
+type TextFilter struct {
+	substring string
+	re        *regexp.Regexp
+}
+
+// NewTextFilter compile un critere textuel. Un critere vide accepte tout.
+func NewTextFilter(filter string) (TextFilter, error) {
+	filter = strings.TrimSpace(filter)
+	if filter == "" {
+		return TextFilter{}, nil
+	}
+	if strings.HasPrefix(strings.ToLower(filter), RegexPrefix) {
+		expr := strings.TrimSpace(filter[len(RegexPrefix):])
+		re, err := regexp.Compile("(?i)" + expr)
+		if err != nil {
+			return TextFilter{}, err
+		}
+		return TextFilter{re: re}, nil
+	}
+	return TextFilter{substring: strings.ToLower(filter)}, nil
+}
+
+// Active indique qu'un critere a ete renseigne.
+func (t TextFilter) Active() bool { return t.substring != "" || t.re != nil }
+
+// Matches applique le critere. Une valeur vide ne peut satisfaire qu'un
+// critere lui-meme vide.
+func (t TextFilter) Matches(value string) bool {
+	if !t.Active() {
+		return true
+	}
+	if value == "" {
+		return false
+	}
+	if t.re != nil {
+		return t.re.MatchString(value)
+	}
+	return strings.Contains(strings.ToLower(value), t.substring)
+}
+
+// MatchesAny indique qu'au moins une des valeurs satisfait le critere.
+func (t TextFilter) MatchesAny(values []string) bool {
+	if !t.Active() {
+		return true
+	}
+	for _, v := range values {
+		if t.Matches(v) {
+			return true
+		}
+	}
+	return false
+}
 
 // Matcher compile les criteres d'une regle une fois pour toutes, afin que la
 // boucle de surveillance ne fasse plus que des comparaisons.
 type Matcher struct {
-	name      string // nom de fichier seul, en minuscules
-	nameExe   string // idem suffixe de .exe si absent
-	substring string // filtre "contient", en minuscules
-	re        *regexp.Regexp
+	name    string // nom de fichier seul, en minuscules
+	nameExe string // idem suffixe de .exe si absent
+	cmdline TextFilter
+	title   TextFilter
 }
 
 // NewMatcher compile les criteres d'une regle.
 // Une expression reguliere invalide est signalee par une erreur ; le nom de
 // processus vide egalement.
-func NewMatcher(processName, cmdFilter string) (*Matcher, error) {
-	m := &Matcher{name: NormalizeName(processName)}
+func NewMatcher(c Criteria) (*Matcher, error) {
+	m := &Matcher{name: NormalizeName(c.ProcessName)}
 	if m.name == "" {
 		return nil, ErrEmptyProcessName
 	}
@@ -61,19 +146,12 @@ func NewMatcher(processName, cmdFilter string) (*Matcher, error) {
 		m.nameExe += ".exe"
 	}
 
-	filter := strings.TrimSpace(cmdFilter)
-	switch {
-	case filter == "":
-		// aucun filtre
-	case strings.HasPrefix(strings.ToLower(filter), RegexPrefix):
-		expr := strings.TrimSpace(filter[len(RegexPrefix):])
-		re, err := regexp.Compile("(?i)" + expr)
-		if err != nil {
-			return nil, err
-		}
-		m.re = re
-	default:
-		m.substring = strings.ToLower(filter)
+	var err error
+	if m.cmdline, err = NewTextFilter(c.CmdFilter); err != nil {
+		return nil, err
+	}
+	if m.title, err = NewTextFilter(c.WindowTitle); err != nil {
+		return nil, err
 	}
 	return m, nil
 }
@@ -81,7 +159,12 @@ func NewMatcher(processName, cmdFilter string) (*Matcher, error) {
 // NeedsCmdline indique si la regle impose de lire la ligne de commande des
 // processus candidats. Sans filtre, cette lecture couteuse est evitee.
 func (m *Matcher) NeedsCmdline() bool {
-	return m != nil && (m.substring != "" || m.re != nil)
+	return m != nil && m.cmdline.Active()
+}
+
+// NeedsWindowTitle indique si la regle impose d'enumerer les fenetres.
+func (m *Matcher) NeedsWindowTitle() bool {
+	return m != nil && m.title.Active()
 }
 
 // Names retourne les cles d'indexation du matcher : le nom tel que saisi et sa
@@ -113,16 +196,16 @@ func (m *Matcher) MatchesCmdline(cmdline string) bool {
 	if m == nil {
 		return false
 	}
-	if !m.NeedsCmdline() {
-		return true
-	}
-	if cmdline == "" {
+	return m.cmdline.Matches(cmdline)
+}
+
+// MatchesTitles applique le filtre de titre de fenetre : il suffit qu'une
+// seule fenetre du processus corresponde.
+func (m *Matcher) MatchesTitles(titles []string) bool {
+	if m == nil {
 		return false
 	}
-	if m.re != nil {
-		return m.re.MatchString(cmdline)
-	}
-	return strings.Contains(strings.ToLower(cmdline), m.substring)
+	return m.title.MatchesAny(titles)
 }
 
 // NormalizeName ramene un nom de processus a sa forme canonique : nom de
@@ -138,4 +221,16 @@ func NormalizeName(s string) string {
 		s = s[i+1:]
 	}
 	return strings.ToLower(strings.TrimSpace(s))
+}
+
+// TitlesByPID regroupe des fenetres par processus proprietaire.
+func TitlesByPID(windows []Window) map[int32][]string {
+	out := make(map[int32][]string, len(windows))
+	for _, w := range windows {
+		if strings.TrimSpace(w.Title) == "" {
+			continue
+		}
+		out[w.PID] = append(out[w.PID], w.Title)
+	}
+	return out
 }

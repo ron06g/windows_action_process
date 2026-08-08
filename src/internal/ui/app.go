@@ -1,11 +1,12 @@
 //go:build windows
 
-// Package ui contient toute l'interface utilisateur : icone de notification,
-// menu contextuel et fenetres de saisie.
+// Package ui contient toute l'interface utilisateur : fenetre principale,
+// icone de notification, menu contextuel et fenetres de saisie.
 //
-// L'application n'a pas de fenetre principale visible. Une fenetre technique
-// masquee est neanmoins creee : elle porte la boucle de messages Windows,
-// possede l'icone de notification et sert de parent aux boites de dialogue.
+// ProcWatch est un utilitaire d'arriere-plan : la fenetre principale existe
+// des le demarrage mais reste masquee. La fermer ne fait que la masquer a
+// nouveau, la surveillance se poursuit ; seul "Quitter" dans le menu de
+// l'icone de notification arrete l'application.
 //
 // Regle absolue : tout appel a walk doit se faire depuis le fil de la boucle
 // de messages. Les evenements venus du moteur (goroutine de surveillance)
@@ -18,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/lxn/walk"
+	. "github.com/lxn/walk/declarative"
 	"github.com/lxn/win"
 
 	"procwatch/internal/appinfo"
@@ -56,35 +58,39 @@ type App struct {
 	actNotifications *walk.Action
 	actAutostart     *walk.Action
 
-	rulesOpen bool
+	rulesTV    *walk.TableView
+	rulesModel *rulesModel
+	statusLB   *walk.Label
+
+	// quitting distingue une fermeture demandee par "Quitter" d'un simple clic
+	// sur la croix de la fenetre.
+	quitting bool
 }
 
-// New construit l'interface. La boucle de messages n'est pas encore demarree.
+// New construit l'interface. La boucle de messages n'est pas encore demarree
+// et la fenetre principale est creee masquee.
 func New(deps Deps) (*App, error) {
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
 
-	mw, err := walk.NewMainWindow()
-	if err != nil {
-		return nil, fmt.Errorf("initialisation de la fenetre technique : %w", err)
-	}
-	_ = mw.SetTitle(appinfo.Name)
-
-	a := &App{deps: deps, mw: mw}
-	a.centerHiddenWindow()
+	a := &App{deps: deps, rulesModel: &rulesModel{}}
 
 	if icon, err := loadIcon(); err != nil {
 		deps.Log.Warn("icone indisponible", "erreur", err)
 	} else {
 		a.icon = icon
-		_ = mw.SetIcon(icon)
 	}
 
+	if err := a.buildMainWindow(); err != nil {
+		return nil, err
+	}
 	if err := a.buildTray(); err != nil {
 		return nil, err
 	}
+
 	a.refreshMenu(deps.Store.Config())
+	a.refreshRules()
 
 	return a, nil
 }
@@ -102,16 +108,66 @@ func (a *App) dispose() {
 	}
 }
 
-// centerHiddenWindow positionne la fenetre technique au centre de l'ecran.
-// Elle reste invisible, mais les boites de dialogue se centrent sur elle.
-func (a *App) centerHiddenWindow() {
-	const w, h = 760, 520
-	sw := int(win.GetSystemMetrics(win.SM_CXSCREEN))
-	sh := int(win.GetSystemMetrics(win.SM_CYSCREEN))
-	if sw <= 0 || sh <= 0 {
+// ---------------------------------------------------------------------------
+// Fenetre principale
+// ---------------------------------------------------------------------------
+
+func (a *App) buildMainWindow() error {
+	if err := (MainWindow{
+		AssignTo: &a.mw,
+		Title:    appinfo.Name + " - regles de surveillance",
+		Icon:     iconProp(a.icon),
+		Visible:  false,
+		MinSize:  Size{Width: 820, Height: 380},
+		Size:     Size{Width: 1040, Height: 520},
+		Layout:   VBox{},
+		Children: a.rulesViewChildren(),
+	}).Create(); err != nil {
+		return fmt.Errorf("creation de la fenetre principale : %w", err)
+	}
+
+	// Windows substitue au parametre du tout premier ShowWindow d'un processus
+	// la valeur wShowWindow du STARTUPINFO fourni par le lanceur. Selon la
+	// facon dont ProcWatch est demarre (cle Run, planificateur, raccourci
+	// configure en "reduit"), le premier affichage demande par l'utilisateur
+	// pourrait donc etre reinterprete. On consomme cet appel particulier des
+	// maintenant, alors que la fenetre doit justement rester masquee.
+	win.ShowWindow(a.mw.Handle(), win.SW_HIDE)
+
+	// Fermer la fenetre ne ferme pas l'application : elle retourne dans la
+	// zone de notification.
+	a.mw.Closing().Attach(func(canceled *bool, _ walk.CloseReason) {
+		if a.quitting {
+			return
+		}
+		*canceled = true
+		a.hideMainWindow()
+	})
+
+	return nil
+}
+
+// showMainWindow affiche la fenetre principale et la place au premier plan.
+func (a *App) showMainWindow() {
+	if a.mw == nil {
 		return
 	}
-	_ = a.mw.SetBounds(walk.Rectangle{X: (sw - w) / 2, Y: (sh - h) / 2, Width: w, Height: h})
+
+	a.refreshRules()
+	a.mw.SetVisible(true)
+
+	handle := a.mw.Handle()
+	if win.IsIconic(handle) {
+		win.ShowWindow(handle, win.SW_RESTORE)
+	}
+	_ = a.mw.Activate()
+	win.SetForegroundWindow(handle)
+}
+
+func (a *App) hideMainWindow() {
+	if a.mw != nil {
+		a.mw.SetVisible(false)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -130,10 +186,10 @@ func (a *App) buildTray() error {
 	}
 	_ = ni.SetToolTip(appinfo.Name)
 
-	// Clic gauche : acces direct au gestionnaire de regles.
+	// Clic gauche : ouverture de la fenetre principale.
 	ni.MouseDown().Attach(func(_, _ int, button walk.MouseButton) {
 		if button == walk.LeftButton {
-			a.showRules()
+			a.showMainWindow()
 		}
 	})
 
@@ -164,10 +220,10 @@ func (a *App) buildTray() error {
 	}
 	sep := func() error { return actions.Add(walk.NewSeparatorAction()) }
 
-	if _, err := add("Ajouter un suivi...", a.addWatcher); err != nil {
+	if _, err := add("Ouvrir ProcWatch", a.showMainWindow); err != nil {
 		return err
 	}
-	if _, err := add("Gerer les regles...", a.showRules); err != nil {
+	if _, err := add("Ajouter un suivi...", a.onAddRule); err != nil {
 		return err
 	}
 	if err := sep(); err != nil {
@@ -230,26 +286,33 @@ func (a *App) OnEngineChange(snapshot engine.Snapshot) {
 
 // OnConfigChange est appelee apres tout enregistrement de la configuration.
 func (a *App) OnConfigChange(cfg config.Config) {
-	a.mw.Synchronize(func() { a.refreshMenu(cfg) })
+	a.mw.Synchronize(func() {
+		a.refreshMenu(cfg)
+		if a.mw.Visible() {
+			a.refreshRules()
+		}
+	})
 }
 
 func (a *App) applySnapshot(s engine.Snapshot) {
-	if a.ni == nil {
-		return
+	if a.ni != nil {
+		state := "surveillance suspendue"
+		if s.Enabled {
+			state = "surveillance active"
+		}
+		tip := fmt.Sprintf("%s - %s\n%d regle(s) active(s), %d processus detecte(s)",
+			appinfo.Name, state, s.ActiveCount(), s.RunningCount())
+		if s.ListError != "" {
+			tip = appinfo.Name + " - erreur de lecture des processus"
+		}
+		// L'infobulle systeme est limitee a 127 caracteres.
+		_ = a.ni.SetToolTip(truncate(tip, 120))
 	}
 
-	state := "surveillance suspendue"
-	if s.Enabled {
-		state = "surveillance active"
+	// Le tableau n'est rafraichi que s'il est sous les yeux de l'utilisateur.
+	if a.mw != nil && a.mw.Visible() {
+		a.refreshRules()
 	}
-	tip := fmt.Sprintf("%s - %s\n%d regle(s) active(s), %d processus detecte(s)",
-		appinfo.Name, state, s.ActiveCount(), s.RunningCount())
-	if s.ListError != "" {
-		tip = appinfo.Name + " - erreur de lecture des processus"
-	}
-
-	// L'infobulle systeme est limitee a 127 caracteres.
-	_ = a.ni.SetToolTip(truncate(tip, 120))
 }
 
 func (a *App) refreshMenu(cfg config.Config) {
@@ -272,51 +335,12 @@ func (a *App) refreshMenu(cfg config.Config) {
 // Actions du menu
 // ---------------------------------------------------------------------------
 
-func (a *App) addWatcher() {
-	cfg := a.deps.Store.Config()
-
-	draft := config.Watcher{ID: cfg.NewID(), Enabled: true}
-	saved, ok := runWatcherDialog(a.mw, a.dialogDeps(), draft, true)
-	if !ok {
-		return
-	}
-
-	err := a.deps.Store.Update(func(c *config.Config) error {
-		// L'identifiant est recalcule au moment de l'ecriture : la
-		// configuration a pu changer pendant la saisie.
-		if c.IndexByID(saved.ID) >= 0 {
-			saved.ID = c.NewID()
-		}
-		c.Upsert(saved)
-		return nil
-	})
-	if err != nil {
-		showError(a.mw, "Enregistrement impossible", err)
-		return
-	}
-
-	a.deps.Log.Info("regle ajoutee", "regle", saved.Name, "processus", saved.ProcessName)
-}
-
-func (a *App) showRules() {
-	if a.rulesOpen {
-		return
-	}
-	a.rulesOpen = true
-	defer func() { a.rulesOpen = false }()
-
-	if err := runRulesDialog(a.mw, a.dialogDeps()); err != nil {
-		showError(a.mw, "Gestionnaire de regles", err)
-	}
-}
-
 func (a *App) toggleMonitoring() {
 	next := !a.deps.Store.Config().MonitoringEnabled
-	err := a.deps.Store.Update(func(c *config.Config) error {
+	if err := a.deps.Store.Update(func(c *config.Config) error {
 		c.MonitoringEnabled = next
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		showError(a.mw, "Enregistrement impossible", err)
 	}
 	a.refreshMenu(a.deps.Store.Config())
@@ -325,11 +349,10 @@ func (a *App) toggleMonitoring() {
 
 func (a *App) toggleNotifications() {
 	next := !a.deps.Store.Config().NotificationsEnabled
-	err := a.deps.Store.Update(func(c *config.Config) error {
+	if err := a.deps.Store.Update(func(c *config.Config) error {
 		c.NotificationsEnabled = next
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		showError(a.mw, "Enregistrement impossible", err)
 	}
 	a.refreshMenu(a.deps.Store.Config())
@@ -368,12 +391,12 @@ func (a *App) reloadConfig() {
 	if len(fixes) > 0 {
 		message += "\n\nCorrections appliquees :\n- " + strings.Join(fixes, "\n- ")
 	}
+	a.refreshRules()
 	showInfo(a.mw, appinfo.Name, message)
 }
 
 func (a *App) openConfig() {
-	path := a.deps.Store.Path()
-	if err := platform.OpenWithDefaultApp(path); err != nil {
+	if err := platform.OpenWithDefaultApp(a.deps.Store.Path()); err != nil {
 		showError(a.mw, "Ouverture de la configuration", err)
 	}
 }
@@ -394,6 +417,7 @@ func (a *App) showAbout() {
 
 func (a *App) quit() {
 	a.deps.Log.Info("fermeture demandee par l'utilisateur")
+	a.quitting = true
 	walk.App().Exit(0)
 }
 

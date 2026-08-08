@@ -65,6 +65,10 @@ type Watcher struct {
 	// contient ce texte (insensible a la casse). Prefixe par "re:", le reste
 	// est interprete comme une expression reguliere.
 	CmdFilter string `json:"cmd_filter,omitempty"`
+	// WindowTitle restreint la detection aux processus possedant au moins une
+	// fenetre dont le titre correspond. Meme convention que CmdFilter :
+	// sous-chaine insensible a la casse, ou expression reguliere avec "re:".
+	WindowTitle string `json:"window_title,omitempty"`
 	// InitScript est execute une seule fois, InitDelaySeconds apres le
 	// demarrage de ProcWatch, si le processus n'a pas ete detecte entre-temps.
 	InitScript string `json:"init_script,omitempty"`
@@ -230,6 +234,7 @@ func (c *Config) Normalize() []string {
 		w.Name = strings.TrimSpace(w.Name)
 		w.ProcessName = strings.TrimSpace(w.ProcessName)
 		w.CmdFilter = strings.TrimSpace(w.CmdFilter)
+		w.WindowTitle = strings.TrimSpace(w.WindowTitle)
 		w.InitScript = strings.TrimSpace(w.InitScript)
 		w.StartScript = strings.TrimSpace(w.StartScript)
 		w.StopScript = strings.TrimSpace(w.StopScript)

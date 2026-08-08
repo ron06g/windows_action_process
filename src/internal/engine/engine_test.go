@@ -15,7 +15,11 @@ import (
 type fakeProber struct {
 	processes []proc.Process
 	cmdlines  map[int32]string
+	windows   []proc.Window
 	err       error
+	// windowCalls compte les enumerations de fenetres, pour verifier qu'elles
+	// n'ont pas lieu quand aucune regle n'en a besoin.
+	windowCalls int
 }
 
 func (f *fakeProber) List() ([]proc.Process, error) {
@@ -30,6 +34,11 @@ func (f *fakeProber) Cmdline(pid int32) (string, error) {
 		return "", nil
 	}
 	return f.cmdlines[pid], nil
+}
+
+func (f *fakeProber) Windows() ([]proc.Window, error) {
+	f.windowCalls++
+	return f.windows, nil
 }
 
 func (f *fakeProber) set(processes ...proc.Process) { f.processes = processes }
@@ -267,6 +276,60 @@ func TestCommandLineFilter(t *testing.T) {
 	h.advance(2 * time.Second)
 	h.engine.tick()
 	h.assertCommands(t, "start.bat")
+}
+
+func TestWindowTitleFilter(t *testing.T) {
+	w := watcher()
+	w.ProcessName = "notepad.exe"
+	w.WindowTitle = "rapport"
+	w.InitScript = ""
+
+	h := newHarness(t, baseConfig(w))
+	h.prober.set(proc.Process{PID: 400, Name: "notepad.exe"})
+	h.prober.windows = []proc.Window{{PID: 400, Title: "Sans titre - Bloc-notes"}}
+
+	h.engine.tick()
+	h.assertCommands(t) // le processus est la, mais pas la bonne fenetre
+
+	// L'utilisateur ouvre le document attendu.
+	h.prober.windows = []proc.Window{{PID: 400, Title: "Rapport 2026.txt - Bloc-notes"}}
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat")
+
+	// La fenetre est refermee alors que le processus reste actif.
+	h.prober.windows = nil
+	h.advance(2 * time.Second)
+	h.engine.tick()
+	h.assertCommands(t, "start.bat", "stop.bat")
+}
+
+func TestWindowsNotEnumeratedWithoutTitleCriteria(t *testing.T) {
+	h := newHarness(t, baseConfig(watcher()))
+	h.prober.set(processes("game.exe")...)
+
+	h.engine.tick()
+	h.engine.tick()
+
+	if h.prober.windowCalls != 0 {
+		t.Fatalf("%d enumeration(s) de fenetres alors qu'aucune regle n'en a besoin", h.prober.windowCalls)
+	}
+}
+
+func TestWindowsEnumeratedOncePerCycle(t *testing.T) {
+	w1 := watcher()
+	w1.WindowTitle = "abc"
+	w2 := watcher()
+	w2.ID = "rule-002"
+	w2.WindowTitle = "def"
+
+	h := newHarness(t, baseConfig(w1, w2))
+	h.prober.set(processes("game.exe")...)
+
+	h.engine.tick()
+	if h.prober.windowCalls != 1 {
+		t.Fatalf("%d enumeration(s) pour un seul cycle et deux regles", h.prober.windowCalls)
+	}
 }
 
 func TestDisabledWatcherIsIgnored(t *testing.T) {

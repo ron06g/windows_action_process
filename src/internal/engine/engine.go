@@ -330,17 +330,24 @@ func (e *Engine) applyConfig(cfg config.Config, initialStart bool) {
 	for _, w := range cfg.Watchers {
 		st := &watcherState{cfg: w}
 
-		matcher, err := proc.NewMatcher(w.ProcessName, w.CmdFilter)
+		matcher, err := proc.NewMatcher(proc.Criteria{
+			ProcessName: w.ProcessName,
+			CmdFilter:   w.CmdFilter,
+			WindowTitle: w.WindowTitle,
+		})
 		if err != nil {
 			st.matchErr = err.Error()
 			e.log.Warn("regle ignoree : critere invalide",
-				"regle", w.Name, "processus", w.ProcessName, "filtre", w.CmdFilter, "erreur", err)
+				"regle", w.Name, "processus", w.ProcessName,
+				"filtre", w.CmdFilter, "titre", w.WindowTitle, "erreur", err)
 		} else {
 			st.matcher = matcher
 		}
 
 		if old, ok := previous[w.ID]; ok {
-			sameTarget := old.cfg.ProcessName == w.ProcessName && old.cfg.CmdFilter == w.CmdFilter
+			sameTarget := old.cfg.ProcessName == w.ProcessName &&
+				old.cfg.CmdFilter == w.CmdFilter &&
+				old.cfg.WindowTitle == w.WindowTitle
 			enabledUnchanged := old.cfg.Enabled == w.Enabled
 			if sameTarget && enabledUnchanged && !resyncAll {
 				st.primed = old.primed
@@ -423,6 +430,17 @@ func (e *Engine) tick() {
 	}
 	e.lastListError = ""
 
+	// Les fenetres ne sont enumerees que si au moins une regle active s'appuie
+	// sur un titre : une seule passe suffit pour tout le cycle.
+	var titles map[int32][]string
+	if e.needsWindowTitles() {
+		windows, err := e.prober.Windows()
+		if err != nil {
+			e.log.Warn("enumeration des fenetres impossible", "erreur", err)
+		}
+		titles = proc.TitlesByPID(windows)
+	}
+
 	for _, st := range e.order {
 		st.matches = 0
 	}
@@ -445,6 +463,9 @@ func (e *Engine) tick() {
 					continue
 				}
 			}
+			if st.matcher.NeedsWindowTitle() && !st.matcher.MatchesTitles(titles[p.PID]) {
+				continue
+			}
 			st.matches++
 		}
 	}
@@ -454,6 +475,17 @@ func (e *Engine) tick() {
 	}
 
 	e.publish()
+}
+
+// needsWindowTitles indique qu'au moins une regle active filtre sur un titre
+// de fenetre.
+func (e *Engine) needsWindowTitles() bool {
+	for _, st := range e.order {
+		if st.cfg.Enabled && st.matcher.NeedsWindowTitle() {
+			return true
+		}
+	}
+	return false
 }
 
 // evaluate applique la machine a etats d'une regle.

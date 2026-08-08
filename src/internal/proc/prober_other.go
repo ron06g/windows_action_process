@@ -15,3 +15,5 @@ func NewSystemProber(_ *slog.Logger) Prober { return systemProber{} }
 func (systemProber) List() ([]Process, error) { return nil, ErrUnsupportedPlatform }
 
 func (systemProber) Cmdline(int32) (string, error) { return "", ErrUnsupportedPlatform }
+
+func (systemProber) Windows() ([]Window, error) { return nil, ErrUnsupportedPlatform }
