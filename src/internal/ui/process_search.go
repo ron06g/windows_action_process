@@ -336,19 +336,24 @@ func runProcessSearch(owner walk.Form, d dialogDeps, in processChoice) (processC
 		}
 		fmt.Fprintf(&b, "Enfants directs : %d\r\n\r\n", len(node.children))
 
-		b.WriteString("Ligne de commande :\r\n")
-		if node.cmdline != "" {
-			b.WriteString("  " + node.cmdline + "\r\n\r\n")
-		} else {
-			b.WriteString("  (inaccessible : processus systeme ou droits insuffisants)\r\n\r\n")
-		}
-
+		// Les titres de fenetres sont courts et constituent le critere le plus
+		// souvent recherche : ils passent avant la ligne de commande, qui peut
+		// occuper des dizaines de lignes une fois repliee.
 		b.WriteString("Fenetres :\r\n")
 		if len(node.titles) == 0 {
 			b.WriteString("  (aucune fenetre visible)\r\n")
 		}
 		for _, t := range node.titles {
 			b.WriteString("  - " + t + "\r\n")
+		}
+
+		b.WriteString("\r\nLigne de commande :\r\n")
+		if node.cmdline != "" {
+			// Pas d'indentation : la ligne de commande se replie sur la largeur
+			// du panneau, autant lui laisser toute la place.
+			b.WriteString(node.cmdline + "\r\n")
+		} else {
+			b.WriteString("  (inaccessible : processus systeme ou droits insuffisants)\r\n")
 		}
 
 		_ = detailsTE.SetText(b.String())
@@ -445,18 +450,29 @@ func runProcessSearch(owner walk.Form, d dialogDeps, in processChoice) (processC
 				StretchFactor: 3,
 				Children: []Widget{
 					TreeView{
-						AssignTo:             &tv,
-						Model:                model,
-						StretchFactor:        3,
+						AssignTo: &tv,
+						Model:    model,
+						// Le partage est volontairement proche de la moitie :
+						// une ligne de commande de plusieurs milliers de
+						// caracteres a besoin de largeur pour rester lisible une
+						// fois repliee, et les libelles de l'arborescence
+						// tiennent dans ce qui reste.
+						MinSize:              Size{Width: 380},
+						StretchFactor:        1,
 						OnCurrentItemChanged: func() { showDetails() },
 						OnItemActivated:      func() { useNode() },
 					},
 					TextEdit{
-						AssignTo:      &detailsTE,
-						ReadOnly:      true,
-						VScroll:       true,
-						HScroll:       true,
-						StretchFactor: 2,
+						AssignTo: &detailsTE,
+						ReadOnly: true,
+						VScroll:  true,
+						// HScroll est volontairement absent : il ajouterait le
+						// style WS_HSCROLL, qui desactive le repli automatique
+						// du contenu. Les lignes de commande, parfois longues de
+						// plusieurs milliers de caracteres, se replient donc sur
+						// la largeur du volet.
+						MinSize:       Size{Width: 440},
+						StretchFactor: 1,
 					},
 				},
 			},
