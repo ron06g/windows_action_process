@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"procwatch/internal/config"
+	"procwatch/internal/hotkeys"
 )
 
 // Autostart est le mode de demarrage automatique choisi dans la page.
@@ -108,19 +109,36 @@ func AutostartRefused() AutostartStatus {
 
 // Values sont les reglages presentes a la page.
 type Values struct {
-	Demarrage           Autostart `json:"demarrage"`
-	ClicGauche          string    `json:"clicGauche"`
-	Notifications       bool      `json:"notifications"`
-	Detection           string    `json:"detection"`
-	Intervalle          float64   `json:"intervalle"`
-	DelaiInit           int       `json:"delaiInit"`
-	DeclencherSiPresent bool      `json:"declencherSiPresent"`
-	MasquerConsoles     bool      `json:"masquerConsoles"`
-	DureeMaxScript      int       `json:"dureeMaxScript"`
-	NiveauJournal       string    `json:"niveauJournal"`
-	IdeaList            bool      `json:"idealist"`
-	IdeaListFichiers    []string  `json:"idealistFichiers"`
-	IdeaListFermer      bool      `json:"idealistFermer"`
+	Demarrage           Autostart   `json:"demarrage"`
+	ClicGauche          string      `json:"clicGauche"`
+	Notifications       bool        `json:"notifications"`
+	Detection           string      `json:"detection"`
+	Intervalle          float64     `json:"intervalle"`
+	DelaiInit           int         `json:"delaiInit"`
+	DeclencherSiPresent bool        `json:"declencherSiPresent"`
+	MasquerConsoles     bool        `json:"masquerConsoles"`
+	DureeMaxScript      int         `json:"dureeMaxScript"`
+	NiveauJournal       string      `json:"niveauJournal"`
+	IdeaList            bool        `json:"idealist"`
+	IdeaListFichiers    []string    `json:"idealistFichiers"`
+	IdeaListFermer      bool        `json:"idealistFermer"`
+	Raccourcis          bool        `json:"raccourcis"`
+	RaccourcisListe     []Raccourci `json:"raccourcisListe"`
+}
+
+// Raccourci est un raccourci clavier tel que la page l'affiche et le modifie.
+// Type, methode et action portent les valeurs de la configuration (run, type,
+// action ; keystrokes, paste ; idealist...).
+type Raccourci struct {
+	ID       string `json:"id"`
+	Touches  string `json:"touches"`
+	Libelle  string `json:"libelle"`
+	Type     string `json:"type"`
+	Commande string `json:"commande"`
+	Texte    string `json:"texte"`
+	Methode  string `json:"methode"`
+	Action   string `json:"action"`
+	Actif    bool   `json:"actif"`
 }
 
 // FromConfig construit les valeurs presentees a partir de la configuration
@@ -140,7 +158,60 @@ func FromConfig(cfg config.Config, autostart Autostart) Values {
 		IdeaList:            cfg.IdeaList.Enabled,
 		IdeaListFichiers:    append([]string{}, cfg.IdeaList.Files...),
 		IdeaListFermer:      cfg.IdeaList.CloseOnBlur,
+		Raccourcis:          cfg.Hotkeys.Enabled,
+		RaccourcisListe:     shortcutsFrom(cfg.Hotkeys.Items),
 	}
+}
+
+func shortcutsFrom(items []config.Hotkey) []Raccourci {
+	out := make([]Raccourci, 0, len(items))
+	for _, h := range items {
+		label := h.Label
+		if label == "" {
+			// Raccourci saisi a la main dans le fichier.
+			label = h.Keys
+			if c, err := hotkeys.ParseCombo(h.Keys); err == nil {
+				label = hotkeys.DisplayLabel(c, nil)
+			}
+		}
+		method := string(h.Method)
+		if method == "" {
+			method = string(config.TypeKeystrokes)
+		}
+		out = append(out, Raccourci{
+			ID: h.ID, Touches: h.Keys, Libelle: label, Type: string(h.Kind),
+			Commande: h.Command, Texte: h.Text, Methode: method, Action: string(h.Action),
+			Actif: h.Enabled,
+		})
+	}
+	return out
+}
+
+// hotkeysFrom traduit la liste de la page en raccourcis de la configuration.
+// Les champs sans rapport avec le type d'action sont vides, pour que le
+// fichier reste lisible ; un raccourci nouveau recoit son identifiant.
+func hotkeysFrom(list []Raccourci) []config.Hotkey {
+	out := make([]config.Hotkey, 0, len(list))
+	for _, r := range list {
+		h := config.Hotkey{
+			ID: strings.TrimSpace(r.ID), Keys: r.Touches, Label: strings.TrimSpace(r.Libelle),
+			Kind: config.HotkeyKind(r.Type), Enabled: r.Actif,
+		}
+		switch h.Kind {
+		case config.HotkeyRun:
+			h.Command = strings.TrimSpace(r.Commande)
+		case config.HotkeyType:
+			h.Text = r.Texte
+			h.Method = config.TypeMethod(r.Methode)
+		case config.HotkeyAction:
+			h.Action = config.AppAction(r.Action)
+		}
+		if h.ID == "" {
+			h.ID = config.NewHotkeyID(out)
+		}
+		out = append(out, h)
+	}
+	return out
 }
 
 // logLevel ramene l'alias "warning", admis dans le fichier, a "warn".
@@ -158,19 +229,21 @@ func logLevel(s string) string {
 // Patch porte les seuls reglages modifies dans la page ; un champ absent
 // (nil) est inchange.
 type Patch struct {
-	Demarrage           *Autostart `json:"demarrage,omitempty"`
-	ClicGauche          *string    `json:"clicGauche,omitempty"`
-	Notifications       *bool      `json:"notifications,omitempty"`
-	Detection           *string    `json:"detection,omitempty"`
-	Intervalle          *float64   `json:"intervalle,omitempty"`
-	DelaiInit           *int       `json:"delaiInit,omitempty"`
-	DeclencherSiPresent *bool      `json:"declencherSiPresent,omitempty"`
-	MasquerConsoles     *bool      `json:"masquerConsoles,omitempty"`
-	DureeMaxScript      *int       `json:"dureeMaxScript,omitempty"`
-	NiveauJournal       *string    `json:"niveauJournal,omitempty"`
-	IdeaList            *bool      `json:"idealist,omitempty"`
-	IdeaListFichiers    *[]string  `json:"idealistFichiers,omitempty"`
-	IdeaListFermer      *bool      `json:"idealistFermer,omitempty"`
+	Demarrage           *Autostart   `json:"demarrage,omitempty"`
+	ClicGauche          *string      `json:"clicGauche,omitempty"`
+	Notifications       *bool        `json:"notifications,omitempty"`
+	Detection           *string      `json:"detection,omitempty"`
+	Intervalle          *float64     `json:"intervalle,omitempty"`
+	DelaiInit           *int         `json:"delaiInit,omitempty"`
+	DeclencherSiPresent *bool        `json:"declencherSiPresent,omitempty"`
+	MasquerConsoles     *bool        `json:"masquerConsoles,omitempty"`
+	DureeMaxScript      *int         `json:"dureeMaxScript,omitempty"`
+	NiveauJournal       *string      `json:"niveauJournal,omitempty"`
+	IdeaList            *bool        `json:"idealist,omitempty"`
+	IdeaListFichiers    *[]string    `json:"idealistFichiers,omitempty"`
+	IdeaListFermer      *bool        `json:"idealistFermer,omitempty"`
+	Raccourcis          *bool        `json:"raccourcis,omitempty"`
+	RaccourcisListe     *[]Raccourci `json:"raccourcisListe,omitempty"`
 }
 
 // TouchesConfig indique si le patch modifie la configuration. Le demarrage
@@ -179,7 +252,8 @@ func (p Patch) TouchesConfig() bool {
 	return p.ClicGauche != nil || p.Notifications != nil || p.Detection != nil ||
 		p.Intervalle != nil || p.DelaiInit != nil || p.DeclencherSiPresent != nil ||
 		p.MasquerConsoles != nil || p.DureeMaxScript != nil || p.NiveauJournal != nil ||
-		p.IdeaList != nil || p.IdeaListFichiers != nil || p.IdeaListFermer != nil
+		p.IdeaList != nil || p.IdeaListFichiers != nil || p.IdeaListFermer != nil ||
+		p.Raccourcis != nil || p.RaccourcisListe != nil
 }
 
 // ValidateAutostart verifie le mode de demarrage demande, s'il y en a un.
@@ -263,6 +337,16 @@ func (p Patch) Apply(cfg *config.Config) error {
 			return err
 		}
 		next.IdeaList.Files = files
+	}
+	if p.Raccourcis != nil {
+		next.Hotkeys.Enabled = *p.Raccourcis
+	}
+	if p.RaccourcisListe != nil {
+		items, err := hotkeys.Validate(hotkeysFrom(*p.RaccourcisListe))
+		if err != nil {
+			return err
+		}
+		next.Hotkeys.Items = items
 	}
 
 	*cfg = next

@@ -16,6 +16,7 @@ const ONGLET = {
   declencherSiPresent: "surveillance", masquerConsoles: "surveillance",
   niveauJournal: "avance", dureeMaxScript: "avance",
   idealist: "idealist", idealistFichiers: "idealist", idealistFermer: "idealist",
+  raccourcis: "raccourcis", raccourcisListe: "raccourcis",
 };
 
 // Bornes des champs numeriques, identiques a celles de ProcWatch.
@@ -29,6 +30,11 @@ let courant = null;
 let enCours = false;
 // Nom, source et existence des fichiers d'IdeaList, par chemin.
 let infosFichiers = {};
+// Etat d'enregistrement des raccourcis aupres de Windows, par identifiant.
+let etatsRaccourcis = {};
+// Raccourci en cours de creation ou de modification : null, ou
+// { index (-1 pour un nouveau), brouillon, verdict }.
+let edition = null;
 
 function egal(a, b) {
   if (typeof a === "number" && typeof b === "number") {
@@ -117,6 +123,7 @@ function afficher() {
   $("#ligne-intervalle").classList.toggle("desactivee", !scrutation);
 
   afficherFichiers();
+  afficherRaccourcis();
   majModifications();
 }
 
@@ -126,6 +133,7 @@ const ICONES = {
   monter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
   descendre: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   retirer: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  modifier: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
 };
 
 function element(balise, classe, texte) {
@@ -210,25 +218,510 @@ pw.on("options.fichierChoisi", (info) => {
   afficher();
 });
 
+// --------------------------------------------------------------- raccourcis clavier
+
+const TYPES = { run: "Exécution", type: "Saisie", action: "ProcWatch" };
+const ACTIONS = {
+  idealist: "Ouvrir ou fermer IdeaList",
+  options: "Ouvrir les options",
+  main_window: "Ouvrir la fenêtre principale",
+  toggle_monitoring: "Suspendre ou reprendre la surveillance",
+};
+// Ordre des champs d'un raccourci, celui de ProcWatch : la comparaison des
+// listes (egal) passe par JSON.stringify, sensible a l'ordre des cles.
+const CHAMPS = ["id", "touches", "libelle", "type", "commande", "texte", "methode", "action", "actif"];
+
+// nettoyer rend un raccourci aux champs ordonnes, sans les valeurs devenues
+// sans objet pour son type (ProcWatch les retire du fichier).
+function nettoyer(r) {
+  const o = {};
+  for (const k of CHAMPS) {
+    o[k] = r[k] === undefined ? "" : r[k];
+  }
+  o.actif = !!r.actif;
+  if (o.type !== "run") o.commande = "";
+  if (o.type !== "type") o.texte = "";
+  if (o.type !== "action") o.action = "";
+  if (o.type !== "type" || !o.methode) o.methode = "keystrokes";
+  return o;
+}
+
+// decouper separe les touches d'un libelle ; la touche « + » elle-meme
+// donne « Ctrl+Maj++ ».
+function decouper(libelle) {
+  const parts = libelle.split("+");
+  const out = [];
+  parts.forEach((p, i) => {
+    if (p !== "") {
+      out.push(p);
+    } else if (i === parts.length - 1 && i > 0 && parts[i - 1] === "") {
+      out.push("+");
+    }
+  });
+  return out;
+}
+
+function touchesEl(libelle) {
+  const el = element("span", "touches");
+  el.append(...decouper(libelle).map((t) => element("kbd", null, t)));
+  return el;
+}
+
+function resumeAction(r) {
+  switch (r.type) {
+    case "run":
+      return element("span", "mono", r.commande);
+    case "type":
+      return element("span", null, r.texte.replace(/\r?\n/g, " ⏎ "));
+    default:
+      return element("span", null, ACTIONS[r.action] || r.action);
+  }
+}
+
+function afficherRaccourcis() {
+  const liste = $("#liste-raccourcis");
+  liste.replaceChildren();
+  const items = courant.raccourcisListe || [];
+  if (items.length === 0) {
+    if (!edition) {
+      liste.append(element("div", "vide", "Aucun raccourci : ajoutez-en un pour commencer."));
+    }
+    return;
+  }
+  const entete = element("div", "rk entete");
+  for (const t of ["Touches", "Type", "Action", "Actif", "", ""]) {
+    entete.append(element("span", null, t));
+  }
+  liste.append(entete);
+
+  items.forEach((r, i) => {
+    const ligne = element("div", "rk");
+    ligne.classList.toggle("desactivee", !courant.raccourcis);
+    ligne.classList.toggle("en-edition", !!edition && edition.index === i);
+
+    const resume = element("span", "resume");
+    resume.append(resumeAction(r));
+    resume.firstChild.title = resume.firstChild.textContent;
+    // L'erreur d'enregistrement ne vaut que pour le raccourci tel qu'il a
+    // ete enregistre.
+    const etat = etatsRaccourcis[r.id];
+    const enregistre = (initial.raccourcisListe || []).some((x) => x.id === r.id && x.touches === r.touches && x.actif);
+    if (etat && etat.etat === "erreur" && r.actif && courant.raccourcis && enregistre) {
+      resume.append(element("span", "aide erreur", "✕ " + etat.texte.charAt(0).toUpperCase() + etat.texte.slice(1)));
+    }
+
+    const actif = document.createElement("input");
+    actif.type = "checkbox";
+    actif.className = "interrupteur";
+    actif.checked = r.actif;
+    actif.setAttribute("aria-label", "Activer ce raccourci");
+    actif.addEventListener("change", () => {
+      courant.raccourcisListe = courant.raccourcisListe.map((x, k) => (k === i ? { ...x, actif: actif.checked } : x));
+      afficher();
+    });
+
+    ligne.append(
+      touchesEl(r.libelle || r.touches),
+      element("span", "puce " + r.type, TYPES[r.type] || r.type),
+      resume,
+      actif,
+      boutonIcone("modifier", "Modifier", false, () => ouvrirEditeur(i)),
+      boutonIcone("retirer", "Supprimer", false, () => supprimerRaccourci(i), "supprimer"),
+    );
+    liste.append(ligne);
+  });
+}
+
+function supprimerRaccourci(i) {
+  if (edition && edition.index === i) {
+    fermerEditeur();
+  } else if (edition && edition.index > i) {
+    edition.index--;
+  }
+  courant.raccourcisListe = courant.raccourcisListe.filter((_, k) => k !== i);
+  afficher();
+}
+
+function nouvelId() {
+  let max = 0;
+  for (const r of [...(initial.raccourcisListe || []), ...courant.raccourcisListe]) {
+    const m = /^hk-(\d+)$/i.exec(r.id);
+    if (m) {
+      max = Math.max(max, Number(m[1]));
+    }
+  }
+  return "hk-" + String(max + 1).padStart(3, "0");
+}
+
+// ---- editeur
+
+function ouvrirEditeur(index) {
+  const source = index >= 0 ? courant.raccourcisListe[index] : { type: "type", methode: "keystrokes", action: "idealist", actif: true };
+  edition = { index, brouillon: nettoyer(source), verdict: null };
+  // Les champs sans objet gardent une valeur par defaut utile si l'on
+  // change de type en cours d'edition.
+  edition.brouillon.methode = source.methode || "keystrokes";
+  edition.brouillon.action = source.action || "idealist";
+
+  $("#ed-commande").value = edition.brouillon.commande;
+  $("#ed-texte").value = edition.brouillon.texte;
+  $("#ed-methode").value = edition.brouillon.methode;
+  $("#ed-action").value = edition.brouillon.action;
+  $("#editeur-erreur").textContent = "";
+  $("#editeur").hidden = false;
+  afficherEditeur();
+  afficher();
+  $("#editeur").scrollIntoView({ block: "nearest" });
+  // Nouveau raccourci : on commence par la combinaison.
+  if (index < 0) {
+    $("#capture").focus();
+  }
+}
+
+function fermerEditeur() {
+  edition = null;
+  $("#editeur").hidden = true;
+  if (document.activeElement === $("#capture")) {
+    $("#capture").blur();
+  }
+}
+
+function afficherEditeur() {
+  if (!edition) {
+    return;
+  }
+  const type = edition.brouillon.type;
+  for (const b of $$(".segments [data-type]")) {
+    const choisi = b.dataset.type === type;
+    b.setAttribute("aria-checked", String(choisi));
+    b.tabIndex = choisi ? 0 : -1;
+  }
+  for (const el of $$("#editeur [data-pour]")) {
+    el.hidden = el.dataset.pour !== type;
+  }
+  afficherCapture();
+}
+
+function erreurEditeur(texte) {
+  $("#editeur-erreur").textContent = texte;
+  return false;
+}
+
+// doublon cherche un autre raccourci qui utilise deja la combinaison.
+function doublon(touches) {
+  return courant.raccourcisListe.find((r, i) => i !== edition.index && r.touches.toLowerCase() === touches.toLowerCase());
+}
+
+function validerEditeur() {
+  const b = edition.brouillon;
+  b.commande = $("#ed-commande").value.trim();
+  b.texte = $("#ed-texte").value;
+  b.methode = $("#ed-methode").value;
+  b.action = $("#ed-action").value;
+
+  if (!b.touches) {
+    return erreurEditeur("Cliquez dans le champ Touches puis appuyez sur la combinaison voulue.");
+  }
+  if (edition.verdict && edition.verdict.etat === "erreur") {
+    return erreurEditeur("Cette combinaison n'est pas utilisable : choisissez-en une autre.");
+  }
+  const autre = doublon(b.touches);
+  if (autre && autre.actif && b.actif) {
+    return erreurEditeur("Un autre raccourci actif utilise déjà cette combinaison.");
+  }
+  if (b.type === "run" && !b.commande) {
+    $("#ed-commande").focus();
+    return erreurEditeur("Indiquez la commande à lancer.");
+  }
+  if (b.type === "type" && !b.texte) {
+    $("#ed-texte").focus();
+    return erreurEditeur("Indiquez le texte à saisir.");
+  }
+
+  const r = nettoyer(b);
+  if (!r.id) {
+    r.id = nouvelId();
+  }
+  const liste = [...courant.raccourcisListe];
+  if (edition.index >= 0) {
+    liste[edition.index] = r;
+  } else {
+    liste.push(r);
+  }
+  courant.raccourcisListe = liste;
+  fermerEditeur();
+  afficher();
+  return true;
+}
+
+$("#ajouter-raccourci").addEventListener("click", () => {
+  if (edition && edition.index < 0) {
+    $("#capture").focus();
+    return;
+  }
+  ouvrirEditeur(-1);
+});
+$("#ed-annuler").addEventListener("click", () => {
+  fermerEditeur();
+  afficher();
+});
+$("#ed-valider").addEventListener("click", validerEditeur);
+$("#ed-commande").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    validerEditeur();
+  }
+});
+for (const champ of ["#ed-commande", "#ed-texte", "#ed-methode", "#ed-action"]) {
+  $(champ).addEventListener("input", () => erreurEditeur(""));
+}
+
+$(".segments").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-type]");
+  if (b && edition) {
+    edition.brouillon.type = b.dataset.type;
+    erreurEditeur("");
+    afficherEditeur();
+  }
+});
+$(".segments").addEventListener("keydown", (e) => {
+  if (!edition || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) {
+    return;
+  }
+  const types = Object.keys(TYPES);
+  const i = types.indexOf(edition.brouillon.type);
+  edition.brouillon.type = types[(i + (e.key === "ArrowRight" ? 1 : types.length - 1)) % types.length];
+  afficherEditeur();
+  $(`.segments [data-type="${edition.brouillon.type}"]`).focus();
+  e.preventDefault();
+});
+
+for (const b of $$("button.variable")) {
+  b.addEventListener("click", () => {
+    const zone = $("#ed-texte");
+    zone.setRangeText(b.dataset.variable, zone.selectionStart, zone.selectionEnd, "end");
+    zone.focus();
+    erreurEditeur("");
+  });
+}
+
+// ---- saisie de la combinaison
+//
+// La page envoie les modificateurs tels que Windows les voit (AltGr vaut
+// Ctrl+Alt) et le code de touche virtuelle de l'evenement ; ProcWatch rend la
+// forme canonique, le nom de la touche et le verdict. Le libelle affiche
+// reprend ce que l'utilisateur a tape : « Ctrl+Win+AltGr+@ ».
+
+const capture = $("#capture");
+// Modificateurs physiquement enfonces (code -> instant), pour distinguer un
+// vrai Ctrl de celui que Windows simule avec AltGr.
+const physiques = new Map();
+// Modificateurs enfonces avant la touche principale, pour l'apercu.
+let apercu = null;
+let essai = 0;
+
+function noterTouche(e) {
+  if (e.type === "keyup") {
+    physiques.delete(e.code);
+    return;
+  }
+  if (e.repeat) {
+    return;
+  }
+  // AltGr est precede d'un Ctrl gauche fictif, emis au meme instant.
+  if (e.code === "AltRight" && e.key === "AltGraph") {
+    const t = physiques.get("ControlLeft");
+    if (t !== undefined && Math.abs(e.timeStamp - t) < 50) {
+      physiques.delete("ControlLeft");
+    }
+  }
+  physiques.set(e.code, e.timeStamp);
+}
+
+function modificateursDe(e) {
+  const altgr = e.getModifierState("AltGraph");
+  const ctrlPhysique = physiques.has("ControlLeft") || physiques.has("ControlRight");
+  const libelles = [];
+  if (altgr ? ctrlPhysique : e.ctrlKey) libelles.push("Ctrl");
+  if (e.metaKey) libelles.push("Win");
+  if (altgr) libelles.push("AltGr");
+  else if (e.altKey) libelles.push("Alt");
+  if (e.shiftKey) libelles.push("Maj");
+  return { ctrl: e.ctrlKey || altgr, alt: e.altKey || altgr, shift: e.shiftKey, win: e.metaKey, libelles };
+}
+
+const MODIFICATEURS = new Set(["Control", "Alt", "AltGraph", "Shift", "Meta", "OS"]);
+
+function afficherCapture() {
+  if (!edition) {
+    return;
+  }
+  const enSaisie = document.activeElement === capture;
+  capture.replaceChildren();
+  if (enSaisie && apercu && apercu.length) {
+    capture.append(touchesEl(apercu.join("+")), element("span", "attente", "+ …"));
+  } else if (edition.brouillon.libelle) {
+    capture.append(touchesEl(edition.brouillon.libelle));
+  } else {
+    capture.append(element("span", "indication", enSaisie ? "Appuyez sur la combinaison…" : "Cliquez ici puis appuyez sur la combinaison"));
+  }
+  const v = $("#verdict");
+  const verdict = edition.verdict;
+  v.textContent = verdict ? verdict.texte : "";
+  v.className = "verdict" + (verdict ? " " + verdict.etat : "");
+}
+
+capture.addEventListener("focus", () => {
+  physiques.clear();
+  apercu = null;
+  // Un raccourci existant doit parvenir a la page au lieu de se declencher.
+  pw.call("raccourcis.suspendre", true).catch(() => {});
+  afficherCapture();
+});
+
+capture.addEventListener("blur", () => {
+  physiques.clear();
+  apercu = null;
+  pw.call("raccourcis.suspendre", false).catch(() => {});
+  afficherCapture();
+});
+
+// Fenetre quittee pendant la saisie : les raccourcis ne doivent pas rester
+// suspendus tant qu'elle est en arriere-plan.
+window.addEventListener("blur", () => {
+  if (document.activeElement === capture) {
+    capture.blur();
+  }
+});
+
+capture.addEventListener("keyup", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  noterTouche(e);
+  if (apercu) {
+    apercu = modificateursDe(e).libelles;
+    afficherCapture();
+  }
+});
+
+capture.addEventListener("keydown", (e) => {
+  // Ctrl+S et les autres raccourcis de la page ne s'appliquent pas ici.
+  e.stopPropagation();
+  noterTouche(e);
+  const seul = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+  // Tab et Maj+Tab quittent le champ (Maj seule ne ferait pas un raccourci).
+  if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    return;
+  }
+  e.preventDefault();
+  if (!edition || e.repeat) {
+    return;
+  }
+  const m = modificateursDe(e);
+  if (MODIFICATEURS.has(e.key)) {
+    apercu = m.libelles;
+    afficherCapture();
+    return;
+  }
+  if (seul && e.key === "Escape") {
+    capture.blur();
+    return;
+  }
+  if (seul && (e.key === "Backspace" || e.key === "Delete")) {
+    edition.brouillon.touches = "";
+    edition.brouillon.libelle = "";
+    edition.verdict = null;
+    afficherCapture();
+    return;
+  }
+  // 229 : touche en cours de composition par un editeur de saisie (IME).
+  // 0xE8 : touche neutre que ProcWatch injecte pour qu'un Win ou un Alt
+  // relache n'ouvre ni le menu Demarrer ni une barre de menus.
+  if (!e.keyCode || e.keyCode === 229 || e.keyCode === 0xe8) {
+    return;
+  }
+
+  const caractere = [...e.key].length === 1 && e.key.trim() !== "" ? e.key.toUpperCase() : null;
+  essayer(m, e.keyCode, caractere);
+});
+
+// Combinaisons Win+chiffre : l'Explorateur les avale avant la page ;
+// ProcWatch les intercepte pendant la saisie et les transmet ici.
+pw.on("raccourcis.touche", (k) => {
+  if (!edition || document.activeElement !== capture) {
+    return;
+  }
+  essayer(k, k.vk, k.caractere ? k.caractere.toUpperCase() : null);
+});
+
+// essayer fait verifier une combinaison par ProcWatch puis l'affiche avec son
+// verdict. m porte les modificateurs vus par Windows (ctrl, alt, shift, win)
+// et les libelles tels que tapes.
+function essayer(m, vk, caractere) {
+  apercu = null;
+  const numero = ++essai;
+  edition.verdict = { etat: "encours", texte: "Vérification…" };
+  afficherCapture();
+  erreurEditeur("");
+  pw.call("raccourcis.tester", { ctrl: m.ctrl, alt: m.alt, shift: m.shift, win: m.win, vk })
+    .then((r) => {
+      if (numero !== essai || !edition) {
+        return;
+      }
+      edition.brouillon.touches = r.touches;
+      edition.brouillon.libelle = [...m.libelles, caractere || r.touche].join("+");
+      const autre = doublon(r.touches);
+      if (!r.libre) {
+        edition.verdict = { etat: "erreur", texte: "✕ " + r.message };
+      } else if (autre) {
+        edition.verdict = autre.actif
+          ? { etat: "erreur", texte: "✕ Déjà attribuée à un autre raccourci" }
+          : { etat: "attention", texte: "Déjà attribuée à un raccourci désactivé" };
+      } else if (r.avertissement) {
+        edition.verdict = { etat: "attention", texte: "✓ Disponible, mais " + r.avertissement.charAt(0).toLowerCase() + r.avertissement.slice(1) };
+      } else {
+        edition.verdict = { etat: "ok", texte: "✓ Combinaison libre" };
+      }
+      afficherCapture();
+    })
+    .catch((err) => {
+      if (numero === essai && edition) {
+        edition.verdict = { etat: "erreur", texte: "✕ " + err.message };
+        afficherCapture();
+      }
+    });
+}
+
 function majModifications() {
   const liste = modifies();
   const onglets = new Set(liste.map((k) => ONGLET[k]));
+  if (edition) {
+    onglets.add("raccourcis");
+  }
   for (const b of $$(".onglets [role=tab]")) {
     b.querySelector(".marque-modif").classList.toggle("visible", onglets.has(b.dataset.onglet));
   }
 
   const erreurs = invalides();
-  $("#enregistrer").disabled = enCours || liste.length === 0 || erreurs.length > 0;
-  $("#annuler").disabled = enCours || liste.length === 0;
-  pw.modifie(liste.length > 0);
+  const enAttente = liste.length > 0 || !!edition;
+  $("#enregistrer").disabled = enCours || !enAttente || erreurs.length > 0;
+  $("#annuler").disabled = enCours || !enAttente;
+  pw.modifie(enAttente);
 
   if (enCours) {
     return;
   }
   if (erreurs.length) {
     message(erreurs[0], "erreur");
-  } else if (liste.length) {
-    message(liste.length === 1 ? "1 modification non enregistrée" : `${liste.length} modifications non enregistrées`, "modifie");
+  } else if (enAttente) {
+    const textes = [];
+    if (liste.length) {
+      textes.push(liste.length === 1 ? "1 modification non enregistrée" : `${liste.length} modifications non enregistrées`);
+    }
+    if (edition) {
+      textes.push(edition.index < 0 ? "1 raccourci en cours de création" : "1 raccourci en cours de modification");
+    }
+    message(textes.join(" · "), "modifie");
   } else {
     message("Aucune modification en attente");
   }
@@ -312,6 +805,13 @@ function lireChamp(el) {
 // --------------------------------------------------------------- actions
 
 async function enregistrer() {
+  // Un raccourci en cours d'edition est valide avec le reste ; s'il est
+  // incomplet, rien n'est enregistre et l'editeur dit pourquoi.
+  if (edition && !enCours && !validerEditeur()) {
+    choisirOnglet("raccourcis");
+    message($("#editeur-erreur").textContent, "erreur");
+    return;
+  }
   const liste = modifies();
   if (enCours || liste.length === 0 || invalides().length) {
     return;
@@ -344,6 +844,7 @@ async function enregistrer() {
 }
 
 function annuler() {
+  fermerEditeur();
   courant = copie(initial);
   afficher();
 }
@@ -378,6 +879,15 @@ for (const b of $$("[data-ouvrir]")) {
 pw.on("options.etat", afficherEtat);
 pw.on("options.message", (m) => message(m.texte, m.etat));
 pw.on("options.onglet", (nom) => choisirOnglet(nom));
+
+// Etat d'enregistrement des raccourcis, connu apres chaque application de la
+// configuration (et a la fin de chaque saisie de combinaison).
+pw.on("options.raccourcisEtat", (etats) => {
+  etatsRaccourcis = etats || {};
+  if (courant) {
+    afficherRaccourcis();
+  }
+});
 
 // Resultat d'une elevation (invite UAC) pour le demarrage de toutes les
 // sessions, connu apres coup.
@@ -440,6 +950,7 @@ async function charger() {
     $("#chemin-cache").textContent = r.info.cache;
     $("#runtime").textContent = r.info.runtime;
     infosFichiers = r.fichiers || {};
+    etatsRaccourcis = r.raccourcisEtat || {};
     initial = r.valeurs;
     courant = copie(r.valeurs);
     afficher();

@@ -1,0 +1,72 @@
+/* Page d'options : composants propres a l'onglet Raccourcis. */
+
+:root {
+  --fond-edition: #f6f9fe;
+  --puce-run-fond: #e6effb; --puce-run: #1a5bb0;
+  --puce-type-fond: #f1e9fb; --puce-type: #6a32a3;
+  --segments: #e4e8ee;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond-edition: #222a36;
+    --puce-run-fond: #1c2c44; --puce-run: #8fb8ff;
+    --puce-type-fond: #2e2340; --puce-type: #c9a6f5;
+    --segments: #1b1d22;
+  }
+}
+
+/* la liste fait partie de la grille du groupe : memes separateurs */
+#groupe-raccourcis > .contenu { display: contents; }
+
+/* touches d'une combinaison */
+kbd { display: inline-block; padding: 1px 7px; border: 1px solid var(--ligne-forte); border-bottom-width: 2px;
+      border-radius: 5px; background: var(--carte); font-family: inherit; font-size: 12px; font-weight: 600; line-height: 18px;
+      white-space: nowrap; }
+.touches { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+
+/* lignes du tableau des raccourcis */
+.rk { display: grid; grid-template-columns: 230px 104px minmax(0, 1fr) 44px 30px 30px; gap: 10px;
+      align-items: center; padding: 8px 10px 8px 16px; background: var(--carte); min-height: 48px; }
+.rk.entete { min-height: 0; padding-top: 7px; padding-bottom: 6px; color: var(--doux); font-size: 12.5px; }
+.rk.desactivee > :not(.commandes) { opacity: .5; }
+.rk.en-edition { background: var(--fond-edition); }
+.rk .resume { min-width: 0; display: grid; gap: 1px; }
+.rk .resume > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.puce { justify-self: start; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.puce.run { background: var(--puce-run-fond); color: var(--puce-run); }
+.puce.type { background: var(--puce-type-fond); color: var(--puce-type); }
+.puce.action { background: var(--fond-ok); color: var(--vert); }
+
+/* edition d'un raccourci */
+.editeur { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px 14px; align-items: center;
+           padding: 14px 16px; background: var(--fond-edition); font-size: 13.5px; }
+.etiquette { color: var(--doux); }
+.etiquette.haut { align-self: start; padding-top: 6px; }
+.bloc { display: grid; gap: 4px; }
+.editeur input[type="text"], .editeur textarea, .editeur select { background: var(--carte); }
+.editeur textarea { resize: vertical; min-height: 46px; border: 1px solid var(--ligne); border-bottom-color: var(--ligne-forte);
+                    border-radius: 6px; padding: 6px 10px; font: 13px/1.5 var(--mono); }
+.editeur textarea:focus { outline: none; border-bottom: 2px solid var(--accent); padding-bottom: 5px; }
+.editeur input.mono { font: 13px var(--mono); }
+.editeur-pied { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.editeur-pied .erreur { flex: 1; min-width: 0; font-size: 13px; }
+
+.capture-ligne { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.capture { display: flex; gap: 4px; align-items: center; width: 260px; min-height: 34px; padding: 5px 10px;
+           background: var(--carte); border: 1px solid var(--ligne); border-bottom-color: var(--ligne-forte);
+           border-radius: 6px; cursor: text; }
+.capture:focus { outline: none; border-bottom: 2px solid var(--accent); padding-bottom: 4px; }
+.capture .indication { color: var(--doux); font-size: 13px; }
+.capture .attente { color: var(--doux); }
+.verdict { font-weight: 600; font-size: 12.5px; }
+.verdict.ok { color: var(--vert); } .verdict.attention { color: var(--orange); }
+.verdict.erreur { color: var(--rouge); } .verdict.encours { color: var(--doux); font-weight: 400; }
+
+.segments { justify-self: start; display: inline-flex; gap: 2px; padding: 3px; border-radius: 7px; background: var(--segments); }
+.segments button { padding: 4px 12px; border: 0; border-radius: 5px; background: none; color: var(--doux);
+                   font-size: 13px; cursor: pointer; }
+.segments button[aria-checked="true"] { background: var(--carte); color: var(--texte); font-weight: 600;
+                                        box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+button.variable { padding: 0 5px; border: 1px solid var(--ligne); border-radius: 4px; background: var(--carte);
+                  font: 12px var(--mono); color: var(--texte); cursor: pointer; }
+button.variable:hover { border-color: var(--ligne-forte); }

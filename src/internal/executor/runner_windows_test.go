@@ -47,3 +47,24 @@ func TestRunSyncDoesNotWaitForResidentProgram(t *testing.T) {
 		t.Fatalf("RunSync a attendu la fin du programme resident (%s)", elapsed)
 	}
 }
+
+// OnDone recoit le resultat d'une execution asynchrone : un programme
+// introuvable passe par cmd.exe, qui demarre, et l'erreur n'est connue qu'a
+// la fin.
+func TestRunReportsResult(t *testing.T) {
+	r := New(nil, 0)
+	done := make(chan Result, 1)
+	r.Run(context.Background(), Spec{
+		Command:    `C:\introuvable\absent.exe /x`,
+		HideWindow: true,
+		OnDone:     func(res Result) { done <- res },
+	})
+	select {
+	case res := <-done:
+		if res.Err == nil || res.Output == "" {
+			t.Fatalf("echec attendu avec le message de cmd.exe : %+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("OnDone non appele")
+	}
+}

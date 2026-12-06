@@ -45,6 +45,10 @@ type Spec struct {
 	Timeout time.Duration
 	// HideWindow masque la console des scripts .bat/.cmd/.ps1.
 	HideWindow bool
+	// OnDone, s'il est renseigne, recoit le resultat d'une execution lancee
+	// par Run, apres sa journalisation. Appele depuis la goroutine de
+	// l'execution.
+	OnDone func(Result)
 }
 
 // Result decrit l'issue d'une execution.
@@ -112,6 +116,9 @@ func (r *Runner) Run(ctx context.Context, spec Spec) {
 		defer r.wg.Done()
 		res := r.RunSync(ctx, spec)
 		r.logResult(spec, res)
+		if spec.OnDone != nil {
+			spec.OnDone(res)
+		}
 	}()
 }
 

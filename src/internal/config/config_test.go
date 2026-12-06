@@ -229,6 +229,67 @@ func TestIdeaListDefaultsAndNormalize(t *testing.T) {
 	}
 }
 
+func TestHotkeysDefaultsAndNormalize(t *testing.T) {
+	// Cle absente : actifs, aucun raccourci.
+	cfg := Default()
+	if err := json.Unmarshal([]byte(`{"log_level":"info"}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Hotkeys.Enabled || cfg.Hotkeys.Items == nil || len(cfg.Hotkeys.Items) != 0 {
+		t.Fatalf("valeurs par defaut : %+v", cfg.Hotkeys)
+	}
+
+	raw := `{"hotkeys":{"items":[
+		{"id":"hk-001","keys":" Ctrl+Alt+T ","kind":"RUN","command":" wt.exe "},
+		{"id":"hk-001","keys":"Win+Shift+I","kind":"action","action":"IdeaList","enabled":true},
+		{"keys":"Ctrl+Alt+M","kind":"type","text":"  deux espaces ","method":"collage"},
+		{"id":"hk-009","keys":"Ctrl+Alt+X","kind":"teleporter"},
+		{"id":"hk-010","keys":"Ctrl+Alt+Y","kind":"action","action":"eteindre"},
+		{"id":"hk-011","kind":"run","command":"calc.exe"}
+	]}}`
+	cfg = Default()
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	fixes := cfg.Normalize()
+	items := cfg.Hotkeys.Items
+	if !cfg.Hotkeys.Enabled {
+		t.Error("cle enabled absente : les raccourcis doivent rester actifs")
+	}
+	if len(items) != 6 {
+		t.Fatalf("aucun raccourci ne doit etre supprime : %d", len(items))
+	}
+	// Champ "enabled" absent : actif ; espaces retires sauf dans le texte.
+	if h := items[0]; !h.Enabled || h.Keys != "Ctrl+Alt+T" || h.Kind != HotkeyRun || h.Command != "wt.exe" {
+		t.Errorf("raccourci 1 : %+v", h)
+	}
+	// Identifiant en double, identifiant absent : remplaces.
+	if items[1].ID == "hk-001" || items[2].ID == "" || items[1].ID == items[2].ID {
+		t.Errorf("identifiants : %q, %q", items[1].ID, items[2].ID)
+	}
+	if items[1].Action != ActionIdeaList {
+		t.Errorf("action non normalisee : %q", items[1].Action)
+	}
+	if h := items[2]; h.Text != "  deux espaces " || h.Method != "" {
+		t.Errorf("raccourci 3 : %+v", h)
+	}
+	// Type inconnu, action inconnue, combinaison absente : desactives.
+	for _, i := range []int{3, 4, 5} {
+		if items[i].Enabled {
+			t.Errorf("raccourci %d incoherent laisse actif : %+v", i+1, items[i])
+		}
+	}
+	if len(fixes) < 5 {
+		t.Errorf("corrections non signalees : %q", fixes)
+	}
+
+	clone := cfg.Clone()
+	clone.Hotkeys.Items[0].Command = "modifie"
+	if cfg.Hotkeys.Items[0].Command == "modifie" {
+		t.Fatal("Clone partage la liste des raccourcis")
+	}
+}
+
 func TestValidate(t *testing.T) {
 	cases := []struct {
 		name    string

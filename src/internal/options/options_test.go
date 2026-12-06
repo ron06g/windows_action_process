@@ -75,6 +75,8 @@ func TestFromConfig(t *testing.T) {
 		IdeaList:            false,
 		IdeaListFichiers:    []string{},
 		IdeaListFermer:      true,
+		Raccourcis:          true,
+		RaccourcisListe:     []Raccourci{},
 	}
 	if !reflect.DeepEqual(v, want) {
 		t.Fatalf("FromConfig =\n%+v\nattendu\n%+v", v, want)
@@ -108,6 +110,68 @@ func TestPatchIdeaList(t *testing.T) {
 		c := config.Default()
 		if err := q.Apply(&c); err == nil {
 			t.Errorf("%s accepte", bad)
+		}
+	}
+}
+
+func TestShortcutsRoundTrip(t *testing.T) {
+	cfg := config.Default()
+	cfg.Hotkeys.Items = []config.Hotkey{
+		{ID: "hk-001", Keys: "Ctrl+Alt+Win+0", Label: "Ctrl+Win+AltGr+@", Kind: config.HotkeyType, Text: "prenom.nom@exemple.fr", Enabled: true},
+		// Saisi a la main : sans libelle.
+		{ID: "hk-002", Keys: "ctrl+alt+t", Kind: config.HotkeyRun, Command: `wt.exe -d "D:\Projets"`, Enabled: true},
+	}
+	v := FromConfig(cfg, AutostartNone)
+	if len(v.RaccourcisListe) != 2 {
+		t.Fatalf("raccourcis : %+v", v.RaccourcisListe)
+	}
+	if r := v.RaccourcisListe[0]; r.Libelle != "Ctrl+Win+AltGr+@" || r.Methode != "keystrokes" || r.Type != "type" {
+		t.Errorf("raccourci 1 : %+v", r)
+	}
+	if r := v.RaccourcisListe[1]; r.Libelle != "Ctrl+Alt+T" {
+		t.Errorf("libelle par defaut : %q", r.Libelle)
+	}
+
+	// La page ajoute un raccourci (sans identifiant) et change le type d'un
+	// autre : les champs devenus sans objet disparaissent du fichier.
+	list := v.RaccourcisListe
+	list[1].Type = "action"
+	list[1].Action = "idealist"
+	list = append(list, Raccourci{Touches: "Shift+Win+I", Libelle: "Win+Maj+I", Type: "action", Action: "options", Actif: false})
+	p := Patch{RaccourcisListe: &list}
+	if !p.TouchesConfig() {
+		t.Fatal("la liste des raccourcis fait partie de la configuration")
+	}
+	if err := p.Apply(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	items := cfg.Hotkeys.Items
+	if len(items) != 3 || items[1].Command != "" || items[1].Action != config.ActionIdeaList || items[1].Keys != "Ctrl+Alt+T" {
+		t.Fatalf("raccourcis appliques : %+v", items)
+	}
+	if items[2].ID == "" || items[2].ID == items[0].ID || items[2].ID == items[1].ID || items[2].Enabled {
+		t.Errorf("nouveau raccourci : %+v", items[2])
+	}
+	if items[0].Method != config.TypeKeystrokes {
+		t.Errorf("methode : %q", items[0].Method)
+	}
+}
+
+func TestShortcutsRejectedAtomically(t *testing.T) {
+	for _, raw := range []string{
+		`{"raccourcis":false,"raccourcisListe":[{"touches":"T","type":"run","commande":"calc.exe","actif":true}]}`,
+		`{"raccourcisListe":[{"touches":"Ctrl+Alt+T","type":"run","commande":"","actif":true}]}`,
+		`{"raccourcisListe":[{"touches":"Ctrl+Alt+T","type":"run","commande":"a","actif":true},{"touches":"ctrl+alt+t","type":"type","texte":"b","actif":true}]}`,
+	} {
+		var p Patch
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Default()
+		if err := p.Apply(&cfg); err == nil {
+			t.Errorf("%s accepte", raw)
+		} else if !reflect.DeepEqual(cfg, config.Default()) {
+			t.Errorf("%s : configuration modifiee malgre l'erreur", raw)
 		}
 	}
 }

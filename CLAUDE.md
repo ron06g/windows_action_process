@@ -142,11 +142,45 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
   suit la nouvelle valeur, un reglage en cours de saisie est conserve. Sans
   cette distinction, enregistrer annulerait en silence le changement venu
   d'ailleurs.
-- Les onglets Raccourcis et Visionneuses n'apparaissent qu'avec leur phase
-  (groupe "Outils" entre deux separateurs, ou IdeaList est deja).
+- L'onglet Visionneuses n'apparaitra qu'avec sa phase (groupe "Outils" entre
+  deux separateurs, avec Raccourcis et IdeaList). Les styles propres a la
+  page vivent dans `assets/options.css`.
 - `options.choisirFichier` ouvre la boite de dialogue de Windows (differee
   hors du rappel WebView2) ; le choix revient par `options.fichierChoisi`.
   `showOptionsTab` ouvre les options sur un onglet (`options.html#idealist`).
+
+### Raccourcis clavier
+
+- `internal/hotkeys` : partie portable testee (`combo.go` : combinaisons au
+  format canonique `Ctrl+Alt+Shift+Win+Touche`, regles de validite ;
+  `validate.go` : liste avant enregistrement ; `text.go` : variables
+  `{date}`, `{heure}`, `{presse-papier}`, decoupage en frappes, CRLF) et
+  partie Windows (`manager_windows.go`, `hook_windows.go`,
+  `input_windows.go`, `clipboard_windows.go`).
+- `Manager` : fil systeme dedie (`LockOSThread`), fenetre de messages
+  (classe sans procedure propre : `DefWindowProcW`), commandes par file +
+  `WM_APP+1`. Cree au premier raccourci actif ou au premier essai : sans
+  raccourci, aucun fil. `Apply` a chaque changement de configuration (ignore
+  si la section `hotkeys` n'a pas change), `Suspend` pendant la saisie d'une
+  combinaison dans les options, `Test` pour le verdict.
+- `RegisterHotKey` (avec `MOD_NOREPEAT`) pour tout, sauf Win+chiffre
+  (`Combo.ShellReserved`) : crochet clavier bas niveau, pose seulement si une
+  telle combinaison est active, ou pendant une suspension pour transmettre
+  ces combinaisons a la page (`raccourcis.touche`). Voir les pieges.
+- Declenchement (fil des raccourcis, sans bloquer) : `ui/hotkeys.go`.
+  Execution par `executor.Runner.Run` sans duree maximale, echec rapide
+  signale par bulle (`Spec.OnDone`) ; saisie dans une goroutine
+  (`Manager.Type` attend le relachement des touches, refuse une cible elevee
+  - UIPI) ; actions ProcWatch par `Synchronize`. Les erreurs (bulles) ne
+  dependent pas du reglage des notifications.
+- Collage : sauvegarde de tous les formats en memoire globale et des
+  metafichiers ameliores, texte place avec les formats d'exclusion de
+  l'historique, Ctrl+V, 400 ms, restauration si le numero de sequence du
+  presse-papier n'a pas bouge.
+- Page : `raccourcis.tester` (modificateurs vus par Windows + `keyCode` ->
+  forme canonique, nom de la touche, verdict, avertissement), `raccourcis.suspendre`,
+  evenements `options.raccourcisEtat` et `raccourcis.touche`. Le libelle
+  garde ce que l'utilisateur a tape (AltGr, caractere produit).
 
 ### IdeaList
 
@@ -195,6 +229,7 @@ Ne pas casser cet ordre en ajoutant un critere couteux avant les autres.
 ### Paquets
 
 `config` (donnees + ecriture atomique), `proc` (inventaire + correspondance),
+`hotkeys` (raccourcis clavier globaux, saisie simulee, presse-papier),
 `engine` (boucle), `procevents` (souscription WMI + hooks WinEvent du mode
 evenements), `executor` (analyse et lancement des commandes), `webui`
 (fenetres HTML WebView2 : hote Win32, liaisons COM, pont de messages,
@@ -208,7 +243,8 @@ ou une CLI = ecrire un nouveau `cmd/`, sans toucher au reste. Le drapeau
 `-autostart-machine` est le mode assistant relance en eleve (UAC) par la page
 d'options pour ecrire la cle Run de la machine.
 
-`config`, `proc`, `engine`, `options`, `idealist`, `logging`,
+`config`, `proc`, `engine`, `options`, `idealist`, `logging`, les fichiers
+portables de `hotkeys`,
 `executor/command.go` et `webui/protocol.go` (protocole de messages, regles
 d'acces aux ressources) se compilent et se testent partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go`
 sont sous `//go:build windows`.
@@ -332,6 +368,23 @@ n'arrive jamais. Le donner aussitot l'element insere dans le document.
 poste `WM_CLOSE` ; les autres actions declenchees depuis un rappel passent par
 `Window.later`.
 
+**Windows reserve toutes les combinaisons Win+chiffre, meme quand
+`RegisterHotKey` les accepte.** Ctrl+Win+0 et Alt+Win+0 sont refusees
+(barre des taches) ; Ctrl+Alt+Win+0 - soit Ctrl+Win+AltGr+@ en AZERTY - est
+acceptee puis ne se declenche jamais, et n'atteint pas non plus la page
+d'options : l'Explorateur l'avale. Un crochet `WH_KEYBOARD_LL` la voit avant
+lui (constate par sonde) : `Combo.ShellReserved` les y envoie.
+
+**Une touche avalee pendant que Win ou Alt est enfonce ouvre le menu
+Demarrer ou la barre de menus a leur relachement.** Le declenchement injecte
+une touche neutre (`VK_E8`) ; la page d'options doit l'ignorer, sinon elle la
+prend pour une nouvelle combinaison.
+
+**AltGr est precede d'un Ctrl gauche simule par Windows**, y compris pour
+une frappe injectee. Dans un crochet bas niveau, ce Ctrl porte le code de
+balayage `0x21D` : c'est ainsi que l'on distingue Ctrl+AltGr de AltGr seul.
+Dans la page, il arrive au meme instant que l'Alt droit (`timeStamp`).
+
 **Pour attribuer un processus ou une connexion au moteur, ne pas se fier a
 l'identifiant du parent.** Windows ne le met pas a jour quand le parent meurt ;
 les nombreux processus ephemeres du moteur reutilisent des identifiants, et
@@ -359,6 +412,14 @@ Pieges du harnais de test, pas du code :
 - Passer un pointeur nul a une fonction Win32 depuis PowerShell exige
   `[NullString]::Value` : `$null` devient une chaine vide (`FindWindow`
   echoue alors sans erreur).
+- Le presse-papier de .NET exige un fil STA : `pwsh` 7 est MTA, lancer les
+  scripts d'essai par `powershell.exe -STA` (Windows PowerShell 5.1, qui ne
+  connait pas `[ushort]` : ecrire `[uint16]`).
+- Simuler des frappes (`SendInput`) vise la fenetre au premier plan, quelle
+  qu'elle soit : un script d'essai ouvre sa propre fenetre, verifie avant
+  chaque envoi qu'elle est au premier plan et s'abstient sinon. Une commande
+  `cmd /c` lancee par un raccourci ouvre une console qui prend le premier
+  plan ; preferer un `.bat` (console masquee).
 
 La logique d'une page web se teste sans ProcWatch, dans le navigateur
 integre : un petit serveur local sert `internal/webui/assets` et fait

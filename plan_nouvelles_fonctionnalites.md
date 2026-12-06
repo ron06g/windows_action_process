@@ -68,6 +68,35 @@ surveillance, BOM et CRLF conserves, capture de la fenetre volante).
 - Effet de bord corrige : `webviewloader` modifie l'environnement du
   processus ; `executor.scriptEnv` le retire de celui des scripts.
 
+**Phase 3 terminee (2026-12-06).** Raccourcis clavier : paquet
+`internal/hotkeys` (portable : combinaisons, validation, variables ;
+Windows : fil dedie, `RegisterHotKey`, crochet bas niveau, saisie simulee,
+collage), onglet Raccourcis des options (saisie de la combinaison avec
+verdict, editeur en ligne), rappel des raccourcis dans le menu de l'icone.
+Ecarts au plan :
+- `keys` est une chaine canonique lisible (`"Ctrl+Alt+Win+0"`) et non un
+  objet `{modifiers, vk}` ; `label` garde la saisie (`"Ctrl+Win+AltGr+@"`).
+- Constat : l'Explorateur avale toutes les combinaisons Win+chiffre, meme
+  acceptees par `RegisterHotKey` - dont Ctrl+Win+AltGr+@, l'exemple du
+  cahier des charges. Elles passent par un crochet clavier bas niveau, pose
+  seulement si l'une d'elles est active (ou pendant leur saisie dans les
+  options).
+- Le collage restaure le presse-papier format par format (metafichiers
+  compris) et tient le texte hors de l'historique Win+V.
+- Pas de duree maximale pour les commandes des raccourcis ; un echec rapide
+  est signale par une bulle.
+- Le menu de l'icone ne liste pas les raccourcis : il rappelle seulement,
+  a droite des entrees, ceux des actions ProcWatch (une saisie declenchee
+  depuis le menu viserait le menu lui-meme).
+Verifie : tests de `hotkeys`, `config`, `options`, `executor` ; page au
+navigateur integre (faux pont) ; essai reel par frappes simulees dans une
+fenetre d'essai (saisie AZERTY de Ctrl+Win+AltGr+@, collage avec
+restauration de texte, HTML, image et dessin, execution, commande
+introuvable, suspension de la surveillance, combinaison reservee Win+L) et
+dans la vraie page d'options (suspension pendant la saisie, libelle AltGr,
+reprise). Reste a faire a la main : la saisie dans un navigateur et dans
+Word, avec un vrai clavier.
+
 ---
 
 ## 1. Decisions prises
@@ -153,7 +182,8 @@ complete les valeurs absentes.
     "items": [
       {
         "id": "hk-001",
-        "keys": { "modifiers": ["ctrl", "alt", "win"], "vk": 48, "label": "Ctrl+Win+AltGr+@" },
+        "keys": "Ctrl+Alt+Win+0",
+        "label": "Ctrl+Win+AltGr+@",
         "kind": "type",
         "text": "prenom.nom@exemple.fr",
         "method": "keystrokes",

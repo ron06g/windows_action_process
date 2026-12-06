@@ -68,8 +68,114 @@ type Config struct {
 	TrayLeftClick TrayAction `json:"tray_left_click,omitempty"`
 	// IdeaList regle la liste d'idees ouverte depuis l'icone.
 	IdeaList IdeaListConfig `json:"idealist"`
+	// Hotkeys regle les raccourcis clavier globaux.
+	Hotkeys HotkeysConfig `json:"hotkeys"`
 	// Watchers est la liste des regles de surveillance.
 	Watchers []Watcher `json:"watchers"`
+}
+
+// HotkeysConfig regle les raccourcis clavier globaux : actifs quelle que soit
+// la fenetre au premier plan.
+type HotkeysConfig struct {
+	// Enabled coupe tous les raccourcis d'un coup, sans les supprimer.
+	Enabled bool     `json:"enabled"`
+	Items   []Hotkey `json:"items"`
+}
+
+// HotkeyKind est la nature de l'action d'un raccourci.
+type HotkeyKind string
+
+const (
+	// HotkeyRun lance une commande, analysee comme les scripts des regles.
+	HotkeyRun HotkeyKind = "run"
+	// HotkeyType saisit un texte dans la fenetre au premier plan.
+	HotkeyType HotkeyKind = "type"
+	// HotkeyAction declenche une action de ProcWatch (voir AppAction).
+	HotkeyAction HotkeyKind = "action"
+)
+
+// TypeMethod choisit la facon de saisir le texte d'un raccourci.
+type TypeMethod string
+
+const (
+	// TypeKeystrokes simule la frappe caractere par caractere : fonctionne
+	// partout, independamment de la disposition du clavier. Vide vaut
+	// "keystrokes".
+	TypeKeystrokes TypeMethod = "keystrokes"
+	// TypePaste colle le texte via le presse-papier (plus rapide pour un long
+	// texte), puis restaure le contenu precedent du presse-papier.
+	TypePaste TypeMethod = "paste"
+)
+
+// AppAction est une action de ProcWatch declenchable par un raccourci.
+type AppAction string
+
+const (
+	ActionIdeaList         AppAction = "idealist"
+	ActionOptions          AppAction = "options"
+	ActionMainWindow       AppAction = "main_window"
+	ActionToggleMonitoring AppAction = "toggle_monitoring"
+)
+
+// Known indique une action prise en charge.
+func (a AppAction) Known() bool {
+	switch a {
+	case ActionIdeaList, ActionOptions, ActionMainWindow, ActionToggleMonitoring:
+		return true
+	}
+	return false
+}
+
+// Hotkey est un raccourci clavier global et son action.
+type Hotkey struct {
+	ID string `json:"id"`
+	// Keys est la combinaison au format canonique, lisible et modifiable a la
+	// main : modificateurs Ctrl, Alt, Shift, Win puis la touche, par exemple
+	// "Ctrl+Alt+Win+0" (voir hotkeys.ParseCombo).
+	Keys string `json:"keys"`
+	// Label est la combinaison telle que l'utilisateur l'a tapee, pour
+	// l'affichage : "Ctrl+Win+AltGr+@" s'inscrit "Ctrl+Alt+Win+0" sur un
+	// clavier AZERTY (AltGr vaut Ctrl+Alt pour Windows).
+	Label string     `json:"label,omitempty"`
+	Kind  HotkeyKind `json:"kind"`
+	// Command est la commande lancee (Kind "run").
+	Command string `json:"command,omitempty"`
+	// Text est le texte saisi (Kind "type"), variables comprises : {date},
+	// {heure}, {presse-papier}.
+	Text   string     `json:"text,omitempty"`
+	Method TypeMethod `json:"method,omitempty"`
+	// Action est l'action de ProcWatch declenchee (Kind "action").
+	Action AppAction `json:"action,omitempty"`
+	// Enabled desactive le raccourci sans le supprimer. Absent du JSON, le
+	// raccourci est actif.
+	Enabled bool `json:"enabled"`
+}
+
+// UnmarshalJSON donne a Enabled la valeur true lorsque la cle est absente,
+// comme pour les regles.
+func (h *Hotkey) UnmarshalJSON(data []byte) error {
+	type alias Hotkey
+	tmp := alias{Enabled: true}
+	if err := json.Unmarshal(data, &tmp); err != nil {
+		return err
+	}
+	*h = Hotkey(tmp)
+	return nil
+}
+
+// NewHotkeyID genere un identifiant de raccourci libre au format "hk-001".
+func NewHotkeyID(items []Hotkey) string {
+	used := make(map[string]bool, len(items))
+	for _, h := range items {
+		used[strings.ToLower(h.ID)] = true
+	}
+	for i := 1; i <= 9999; i++ {
+		id := fmt.Sprintf("hk-%03d", i)
+		if !used[id] {
+			return id
+		}
+	}
+	return fmt.Sprintf("hk-%d", time.Now().UnixNano())
 }
 
 // IdeaListConfig regle IdeaList : une liste d'idees par fichier .md, un
@@ -239,7 +345,10 @@ func Default() Config {
 		ScriptTimeoutSeconds: 0,
 		LogLevel:             DefaultLogLevel,
 		IdeaList:             IdeaListConfig{Files: []string{}, CloseOnBlur: true},
-		Watchers:             []Watcher{},
+		// Actifs par defaut : un raccourci ajoute dans les options fonctionne
+		// sans autre manipulation. Sans raccourci, rien n'est charge.
+		Hotkeys:  HotkeysConfig{Enabled: true, Items: []Hotkey{}},
+		Watchers: []Watcher{},
 	}
 }
 
@@ -249,6 +358,7 @@ func (c Config) Clone() Config {
 	out := c
 	out.Watchers = append([]Watcher(nil), c.Watchers...)
 	out.IdeaList.Files = append([]string(nil), c.IdeaList.Files...)
+	out.Hotkeys.Items = append([]Hotkey(nil), c.Hotkeys.Items...)
 	return out
 }
 
@@ -390,6 +500,8 @@ func (c *Config) Normalize() []string {
 	}
 	c.IdeaList.Files = files
 
+	fixes = append(fixes, c.Hotkeys.normalize()...)
+
 	if c.Watchers == nil {
 		c.Watchers = []Watcher{}
 	}
@@ -441,6 +553,68 @@ func (c *Config) Normalize() []string {
 		}
 	}
 
+	return fixes
+}
+
+// normalize corrige les raccourcis sans jamais en supprimer : un raccourci
+// incoherent est desactive, l'utilisateur le retrouve dans les options. La
+// combinaison elle-meme n'est verifiee qu'a l'enregistrement aupres de
+// Windows (paquet hotkeys), qui signale l'erreur ligne par ligne.
+func (h *HotkeysConfig) normalize() []string {
+	var fixes []string
+	if h.Items == nil {
+		h.Items = []Hotkey{}
+	}
+	seen := make(map[string]bool, len(h.Items))
+	for i := range h.Items {
+		k := &h.Items[i]
+		k.ID = strings.TrimSpace(k.ID)
+		k.Keys = strings.TrimSpace(k.Keys)
+		k.Label = strings.TrimSpace(k.Label)
+		k.Command = strings.TrimSpace(k.Command)
+		k.Action = AppAction(strings.ToLower(strings.TrimSpace(string(k.Action))))
+		// Le texte a saisir garde ses espaces : ils font partie de la saisie.
+
+		name := k.Label
+		if name == "" {
+			name = k.Keys
+		}
+		if name == "" {
+			name = fmt.Sprintf("n°%d", i+1)
+		}
+
+		if k.ID == "" || seen[strings.ToLower(k.ID)] {
+			old := k.ID
+			k.ID = NewHotkeyID(h.Items)
+			fixes = append(fixes, fmt.Sprintf("raccourci %s : identifiant %q absent ou duplique, remplace par %q", name, old, k.ID))
+		}
+		seen[strings.ToLower(k.ID)] = true
+
+		switch kind := HotkeyKind(strings.ToLower(strings.TrimSpace(string(k.Kind)))); kind {
+		case HotkeyRun, HotkeyType, HotkeyAction:
+			k.Kind = kind
+		default:
+			if k.Enabled {
+				fixes = append(fixes, fmt.Sprintf("raccourci %s : kind=%q inconnu, raccourci desactive", name, string(k.Kind)))
+				k.Enabled = false
+			}
+		}
+		switch m := TypeMethod(strings.ToLower(strings.TrimSpace(string(k.Method)))); m {
+		case "", TypeKeystrokes, TypePaste:
+			k.Method = m
+		default:
+			fixes = append(fixes, fmt.Sprintf("raccourci %s : method=%q inconnu, frappe simulee appliquee", name, string(k.Method)))
+			k.Method = ""
+		}
+		if k.Kind == HotkeyAction && !k.Action.Known() && k.Enabled {
+			fixes = append(fixes, fmt.Sprintf("raccourci %s : action=%q inconnue, raccourci desactive", name, string(k.Action)))
+			k.Enabled = false
+		}
+		if k.Keys == "" && k.Enabled {
+			fixes = append(fixes, fmt.Sprintf("raccourci %s : combinaison absente, raccourci desactive", name))
+			k.Enabled = false
+		}
+	}
 	return fixes
 }
 

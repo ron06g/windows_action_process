@@ -27,6 +27,7 @@ import (
 	"procwatch/internal/config"
 	"procwatch/internal/engine"
 	"procwatch/internal/executor"
+	"procwatch/internal/hotkeys"
 	"procwatch/internal/platform"
 	"procwatch/internal/proc"
 	"procwatch/internal/webui"
@@ -64,9 +65,11 @@ type App struct {
 	ni   *walk.NotifyIcon
 	icon *walk.Icon
 
+	actMainWindow    *walk.Action
 	actMonitoring    *walk.Action
 	actNotifications *walk.Action
 	actIdeaList      *walk.Action
+	actOptions       *walk.Action
 
 	rulesTV    *walk.TableView
 	rulesModel *rulesModel
@@ -84,6 +87,13 @@ type App struct {
 
 	// idea suit la fenetre IdeaList et ses fichiers.
 	idea ideaListState
+
+	// hk enregistre les raccourcis clavier ; hkStatus est leur dernier etat
+	// d'enregistrement, par identifiant. hkSuspended : suspendus pendant la
+	// saisie d'une combinaison dans les options.
+	hk          *hotkeys.Manager
+	hkStatus    map[string]hotkeys.Status
+	hkSuspended bool
 
 	// quitting distingue une fermeture demandee par "Quitter" d'un simple clic
 	// sur la croix de la fenetre.
@@ -124,6 +134,7 @@ func New(deps Deps) (*App, error) {
 
 	a.refreshMenu(deps.Store.Config())
 	a.refreshRules()
+	a.startHotkeys()
 
 	return a, nil
 }
@@ -138,6 +149,9 @@ func (a *App) Run() int {
 }
 
 func (a *App) dispose() {
+	if a.hk != nil {
+		a.hk.Close()
+	}
 	if a.web != nil {
 		a.web.CloseAll()
 	}
@@ -270,7 +284,7 @@ func (a *App) buildTray() error {
 	}
 	sep := func() error { return actions.Add(walk.NewSeparatorAction()) }
 
-	if _, err := add("Ouvrir ProcWatch", a.showMainWindow); err != nil {
+	if a.actMainWindow, err = add("Ouvrir ProcWatch", a.showMainWindow); err != nil {
 		return err
 	}
 	if _, err := add("Ajouter un suivi...", a.onAddRule); err != nil {
@@ -296,7 +310,7 @@ func (a *App) buildTray() error {
 
 	// Le demarrage automatique se regle desormais dans la page d'options, qui
 	// distingue la session courante de la machine entiere.
-	if _, err := add("Options...", a.showOptions); err != nil {
+	if a.actOptions, err = add("Options...", a.showOptions); err != nil {
 		return err
 	}
 	if _, err := add("Recharger la configuration", a.reloadConfig); err != nil {
@@ -355,6 +369,7 @@ func (a *App) OnConfigChange(cfg config.Config) {
 		a.pushOptionsConfig(cfg)
 		a.pushLiveState()
 		a.ideaListConfigChanged()
+		a.hk.Apply(cfg.Hotkeys)
 	})
 }
 
@@ -391,6 +406,22 @@ func (a *App) refreshMenu(cfg config.Config) {
 	}
 	if a.actIdeaList != nil {
 		_ = a.actIdeaList.SetVisible(cfg.IdeaList.Enabled)
+	}
+
+	// Rappel des raccourcis clavier des actions de ProcWatch.
+	for _, m := range []struct {
+		act    *walk.Action
+		text   string
+		action config.AppAction
+	}{
+		{a.actMainWindow, "Ouvrir ProcWatch", config.ActionMainWindow},
+		{a.actIdeaList, "IdeaList", config.ActionIdeaList},
+		{a.actMonitoring, "Surveillance active", config.ActionToggleMonitoring},
+		{a.actOptions, "Options...", config.ActionOptions},
+	} {
+		if m.act != nil {
+			_ = m.act.SetText(menuText(m.text, hotkeyHint(cfg, m.action)))
+		}
 	}
 }
 

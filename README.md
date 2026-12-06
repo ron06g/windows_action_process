@@ -63,7 +63,7 @@ L'executable se lance en arriere-plan : **son icone apparait dans la zone de
 notification**, a cote de l'horloge.
 
 * **Clic gauche** sur l'icone : ouvre la fenetre principale (reglable dans les
-  options : fenetre principale, options, ou rien).
+  options : fenetre principale, options, IdeaList, ou rien).
 * **Clic droit** : menu complet.
 
 | Entree de menu | Role |
@@ -79,6 +79,9 @@ notification**, a cote de l'horloge.
 | Ouvrir le journal... | Ouvre `ProcWatch.log` |
 | A propos | Version et emplacements |
 | Quitter | **Seul** moyen d'arreter l'application |
+
+Les entrees qui correspondent a une action ProcWatch rappellent, a droite, le
+raccourci clavier qui la declenche s'il y en a un (voir Raccourcis clavier).
 
 ### La fenetre principale
 
@@ -114,6 +117,7 @@ categories :
 |--------|----------|
 | General | Demarrage automatique ; clic gauche sur l'icone ; notifications |
 | Surveillance | Mode de detection et intervalle ; delai d'initialisation ; declenchement si le processus est deja la ; console des scripts masquee |
+| Raccourcis | Activation globale ; raccourcis clavier (voir ci-dessous) |
 | IdeaList | Activation ; fichiers de liste (un onglet par fichier, ordre, ajout par la boite de dialogue de Windows) ; fermeture a la perte du focus |
 | Avance | Niveau du journal (desactive par defaut) ; duree maximale d'un script ; emplacements (configuration, journal, cache) ; version du moteur web |
 
@@ -192,6 +196,41 @@ focus la referment ; l'epingle la garde ouverte.
   relus toutes les 2 secondes pour afficher les changements venus d'ailleurs ;
   au repos, rien ne tourne. Une copie de conflit laissee par le client de
   synchronisation (`idees (1).md`...) est signalee.
+
+### Raccourcis clavier
+
+Des combinaisons de touches globales, actives quelle que soit la fenetre au
+premier plan, definies dans Options > Raccourcis. Trois types d'action :
+
+| Type | Effet |
+|------|-------|
+| Execution | Lance une commande, ecrite comme les scripts des regles (voir Forme des commandes). Aucune duree maximale : un raccourci lance le plus souvent un programme que l'on garde ouvert. Une commande qui echoue aussitot (programme introuvable) est signalee par une bulle |
+| Saisie de texte | Ecrit un texte dans la fenetre au premier plan, une fois les touches du raccourci relachees. Variables : `{date}` (06/12/2026), `{heure}` (09:05), `{presse-papier}`. Deux methodes : **frappe simulee** (caractere par caractere, independante de la disposition du clavier, fonctionne partout) ou **collage** (plus rapide pour un long texte ; le contenu precedent du presse-papier est restaure, formats compris, et le texte ne passe ni dans l'historique Win+V ni dans la synchronisation) |
+| Action ProcWatch | Ouvre ou ferme IdeaList ; ouvre les options ou la fenetre principale ; suspend ou reprend la surveillance (une bulle confirme l'etat) |
+
+* **Saisie de la combinaison** : cliquer dans le champ Touches puis appuyer
+  sur la combinaison. Elle s'affiche telle que tapee (`Ctrl+Win+AltGr+@`) ;
+  ProcWatch l'inscrit telle que Windows la voit (`Ctrl+Alt+Win+0` sur un
+  clavier AZERTY, AltGr valant Ctrl+Alt). Le verdict est immediat :
+  combinaison libre, deja prise par une autre application ou reservee par
+  Windows, deja attribuee a un autre raccourci. Pendant la saisie, les
+  raccourcis existants sont suspendus, pour pouvoir etre retapes. Echap quitte
+  le champ, Retour arriere l'efface.
+* **Combinaisons refusees** : une touche seule ou avec Maj seulement (elle ne
+  pourrait plus servir a ecrire), sauf touches de fonction et touches
+  multimedia ; F12 seule (reservee au debogueur).
+* **Win + chiffre** : l'Explorateur intercepte ces combinaisons (raccourcis de
+  la barre des taches), meme quand Windows accepte de les enregistrer.
+  ProcWatch les prend en charge par un crochet clavier, pose seulement si
+  l'une d'elles est active. Une combinaison deja utilisee par la barre des
+  taches (Win+1, Ctrl+Win+1...) est acceptee avec un avertissement : elle la
+  remplace.
+* **Erreurs** : une combinaison qu'une autre application a prise entre-temps
+  est signalee sur la ligne du raccourci, et par une bulle au demarrage.
+* **Limite** : Windows bloque la saisie simulee vers une fenetre lancee en
+  administrateur (sauf si ProcWatch l'est aussi) ; une bulle le signale.
+
+Sans raccourci actif, rien n'est charge.
 
 ### La fenetre de recherche de processus
 
@@ -282,7 +321,23 @@ avec un message qui le dit.
 | `idealist.enabled` | `false` | Active IdeaList |
 | `idealist.files` | `[]` | Fichiers de liste, dans l'ordre des onglets |
 | `idealist.close_on_blur` | `true` | Ferme IdeaList quand elle perd le focus |
-| `tray_left_click` | `"main_window"` | Clic gauche sur l'icone : `main_window`, `options` ou `none` |
+| `tray_left_click` | `"main_window"` | Clic gauche sur l'icone : `main_window`, `options`, `idealist` ou `none` |
+| `hotkeys.enabled` | `true` | Active les raccourcis clavier (sans raccourci, rien n'est charge) |
+| `hotkeys.items` | `[]` | Raccourcis : voir ci-dessous |
+
+### Options d'un raccourci clavier
+
+| Cle | Role |
+|-----|------|
+| `id` | Identifiant unique (`hk-001`), genere automatiquement |
+| `keys` | Combinaison telle que Windows la voit : `Ctrl`, `Alt`, `Shift`, `Win` puis la touche (`A`, `0`, `F5`, `Space`, `Num7`, `Oem4`...), par exemple `Ctrl+Alt+Win+0` |
+| `label` | Optionnel. Combinaison telle que tapee, pour l'affichage (`Ctrl+Win+AltGr+@`) |
+| `kind` | `run` (execution), `type` (saisie de texte) ou `action` (action ProcWatch) |
+| `command` | Commande lancee (`run`) |
+| `text` | Texte saisi (`type`), variables `{date}`, `{heure}`, `{presse-papier}` |
+| `method` | `keystrokes` (frappe simulee, defaut) ou `paste` (collage) |
+| `action` | `idealist`, `options`, `main_window` ou `toggle_monitoring` |
+| `enabled` | Absent, le raccourci est considere actif |
 
 ### Options d'une regle
 
@@ -378,6 +433,7 @@ src/
     engine/                     boucle de surveillance et machine a etats
     procevents/                 evenements systeme (WMI, hooks WinEvent)
     executor/                   analyse et execution des commandes
+    hotkeys/                    raccourcis clavier : combinaisons, saisie simulee, presse-papier
     logging/                    journal avec rotation
     autostart/                  cles de registre Run (session et machine)
     platform/                   instance unique, ShellExecute, elevation UAC
@@ -424,10 +480,11 @@ go vet ./...                   :: analyse statique
 go build ./...                 :: compilation de tous les paquets
 ```
 
-Les paquets `config`, `proc` (correspondance), `engine` et `executor`
-(analyse des commandes) se compilent et se testent sur tout systeme ; `ui`,
-`platform`, `autostart` et l'inventaire des processus sont sous
-`//go:build windows`.
+Les paquets `config`, `proc` (correspondance), `engine`, `executor`
+(analyse des commandes), `options`, `idealist` et `hotkeys` (combinaisons,
+validation, variables) se compilent et se testent sur tout systeme ; `ui`,
+`platform`, `autostart`, l'inventaire des processus et l'enregistrement des
+raccourcis sont sous `//go:build windows`.
 
 Regeneration des icones apres modification du visuel :
 

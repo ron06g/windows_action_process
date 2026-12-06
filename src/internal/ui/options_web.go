@@ -4,11 +4,13 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
 	"procwatch/internal/appinfo"
 	"procwatch/internal/config"
+	"procwatch/internal/hotkeys"
 	"procwatch/internal/idealist"
 	"procwatch/internal/options"
 	"procwatch/internal/platform"
@@ -46,7 +48,12 @@ func (a *App) openOptions(page string) {
 		Page:          page,
 		Handler:       a.optionsHandler,
 		UnsavedPrompt: "Des modifications n'ont pas été enregistrées.\n\nFermer la fenêtre et les abandonner ?",
-		OnClosed:      func() { a.pushedState = "" },
+		OnClosed: func() {
+			a.pushedState = ""
+			// Fenetre fermee pendant la saisie d'une combinaison : les
+			// raccourcis reprennent.
+			a.suspendHotkeys(false)
+		},
 	})
 	if err != nil {
 		a.showWebError(err)
@@ -72,10 +79,22 @@ func (a *App) optionsHandler(w *webui.Window, method string, data json.RawMessag
 				"cache":         a.web.DataDir(),
 				"runtime":       runtime,
 			},
-			"valeurs":   options.FromConfig(cfg, mode),
-			"demarrage": st,
-			"etat":      a.liveState(),
+			"valeurs":        options.FromConfig(cfg, mode),
+			"demarrage":      st,
+			"etat":           a.liveState(),
+			"raccourcisEtat": a.hkStatus,
 		}, nil
+
+	case "raccourcis.tester":
+		return a.testHotkey(data)
+
+	case "raccourcis.suspendre":
+		var on bool
+		if err := json.Unmarshal(data, &on); err != nil {
+			return nil, err
+		}
+		a.suspendHotkeys(on)
+		return nil, nil
 
 	case "options.choisirFichier":
 		// Boite de dialogue modale : ouverte hors du rappel WebView2 en
@@ -156,6 +175,59 @@ func (a *App) saveOptions(data json.RawMessage) (any, error) {
 		"valeurs":   options.FromConfig(a.deps.Store.Config(), mode),
 		"demarrage": st,
 	}, nil
+}
+
+// testHotkey essaie une combinaison saisie dans la page. La page envoie les
+// modificateurs tels que Windows les voit (AltGr = Ctrl+Alt) et le code de
+// touche virtuelle de l'evenement clavier ; elle recoit la forme canonique,
+// le nom de la touche et le verdict.
+func (a *App) testHotkey(data json.RawMessage) (any, error) {
+	var req struct {
+		Ctrl  bool `json:"ctrl"`
+		Alt   bool `json:"alt"`
+		Shift bool `json:"shift"`
+		Win   bool `json:"win"`
+		VK    int  `json:"vk"`
+	}
+	if err := json.Unmarshal(data, &req); err != nil {
+		return nil, fmt.Errorf("données illisibles : %w", err)
+	}
+	if req.VK <= 0 || req.VK > 0xFE {
+		return nil, fmt.Errorf("touche non reconnue (code %d)", req.VK)
+	}
+	c := hotkeys.Combo{VK: uint16(req.VK)}
+	for _, m := range []struct {
+		on  bool
+		bit uint32
+	}{{req.Ctrl, hotkeys.ModCtrl}, {req.Alt, hotkeys.ModAlt}, {req.Shift, hotkeys.ModShift}, {req.Win, hotkeys.ModWin}} {
+		if m.on {
+			c.Mods |= m.bit
+		}
+	}
+
+	res := map[string]any{
+		"touches": c.String(),
+		"touche":  hotkeys.DisplayKey(c.VK, hotkeys.KeyChar),
+		"libre":   true,
+	}
+	switch err := a.hk.Test(c); {
+	case errors.Is(err, hotkeys.ErrReplacesShell):
+		res["avertissement"] = capitalize(err.Error())
+	case err != nil:
+		res["libre"] = false
+		res["message"] = capitalize(err.Error())
+	}
+	return res, nil
+}
+
+// suspendHotkeys suspend les raccourcis pendant la saisie d'une combinaison
+// dans la page d'options, ou les retablit.
+func (a *App) suspendHotkeys(on bool) {
+	if a.hkSuspended == on {
+		return
+	}
+	a.hkSuspended = on
+	a.hk.Suspend(on)
 }
 
 // listFileInfo decrit un fichier d'IdeaList pour la page d'options.
