@@ -22,6 +22,10 @@ const (
 	MaxInitDelaySeconds     = 3600
 
 	MaxScriptTimeoutSeconds = 86400
+
+	// DefaultLogLevel desactive le journal : rien n'est ecrit sur le disque
+	// tant que l'utilisateur ne choisit pas un niveau.
+	DefaultLogLevel = "off"
 )
 
 // Config est le contenu de config.json.
@@ -56,13 +60,30 @@ type Config struct {
 	HideScriptWindows bool `json:"hide_script_windows"`
 	// ScriptTimeoutSeconds borne la duree d'un script (0 = aucune limite).
 	ScriptTimeoutSeconds int `json:"script_timeout_seconds"`
-	// LogLevel vaut debug, info, warn ou error.
+	// LogLevel vaut off (defaut : aucun journal, aucun fichier), debug,
+	// info, warn ou error.
 	LogLevel string `json:"log_level"`
 	// TrayLeftClick choisit l'action du clic gauche sur l'icone de
 	// notification. Vide vaut "main_window", le comportement historique.
 	TrayLeftClick TrayAction `json:"tray_left_click,omitempty"`
+	// IdeaList regle la liste d'idees ouverte depuis l'icone.
+	IdeaList IdeaListConfig `json:"idealist"`
 	// Watchers est la liste des regles de surveillance.
 	Watchers []Watcher `json:"watchers"`
+}
+
+// IdeaListConfig regle IdeaList : une liste d'idees par fichier .md, un
+// onglet par fichier.
+type IdeaListConfig struct {
+	// Enabled : desactivee, IdeaList n'est ni chargee ni proposee.
+	Enabled bool `json:"enabled"`
+	// Files sont les fichiers de liste, dans l'ordre des onglets. Un fichier
+	// place dans un dossier synchronise (Google Drive, OneDrive) se partage
+	// entre postes sans autre mecanisme.
+	Files []string `json:"files"`
+	// CloseOnBlur ferme la fenetre quand elle perd le focus, comme les
+	// fenetres de la zone de notification de Windows.
+	CloseOnBlur bool `json:"close_on_blur"`
 }
 
 // TrayAction est l'action declenchee par un clic sur l'icone de notification.
@@ -73,6 +94,8 @@ const (
 	TrayMainWindow TrayAction = "main_window"
 	// TrayOptions ouvre la page d'options.
 	TrayOptions TrayAction = "options"
+	// TrayIdeaList ouvre IdeaList.
+	TrayIdeaList TrayAction = "idealist"
 	// TrayNone ne fait rien : seul le clic droit (menu) reste actif.
 	TrayNone TrayAction = "none"
 )
@@ -82,6 +105,8 @@ func (t TrayAction) Normalized() TrayAction {
 	switch TrayAction(strings.ToLower(strings.TrimSpace(string(t)))) {
 	case TrayOptions:
 		return TrayOptions
+	case TrayIdeaList:
+		return TrayIdeaList
 	case TrayNone:
 		return TrayNone
 	default:
@@ -212,7 +237,8 @@ func Default() Config {
 		FireOnInitialState:   false,
 		HideScriptWindows:    true,
 		ScriptTimeoutSeconds: 0,
-		LogLevel:             "info",
+		LogLevel:             DefaultLogLevel,
+		IdeaList:             IdeaListConfig{Files: []string{}, CloseOnBlur: true},
 		Watchers:             []Watcher{},
 	}
 }
@@ -222,6 +248,7 @@ func Default() Config {
 func (c Config) Clone() Config {
 	out := c
 	out.Watchers = append([]Watcher(nil), c.Watchers...)
+	out.IdeaList.Files = append([]string(nil), c.IdeaList.Files...)
 	return out
 }
 
@@ -329,23 +356,40 @@ func (c *Config) Normalize() []string {
 		c.ScriptTimeoutSeconds = 0
 	}
 	switch strings.ToLower(strings.TrimSpace(c.LogLevel)) {
-	case "debug", "info", "warn", "warning", "error":
+	case "off", "debug", "info", "warn", "warning", "error":
 		c.LogLevel = strings.ToLower(strings.TrimSpace(c.LogLevel))
 	case "":
-		c.LogLevel = "info"
+		c.LogLevel = DefaultLogLevel
 	default:
-		fixes = append(fixes, fmt.Sprintf("log_level=%q inconnu, ramene a \"info\"", c.LogLevel))
-		c.LogLevel = "info"
+		fixes = append(fixes, fmt.Sprintf("log_level=%q inconnu, ramene a %q", c.LogLevel, DefaultLogLevel))
+		c.LogLevel = DefaultLogLevel
 	}
 	switch a := TrayAction(strings.ToLower(strings.TrimSpace(string(c.TrayLeftClick)))); a {
 	case "":
 		// Cle absente : l'action historique s'applique sans l'ecrire.
-	case TrayMainWindow, TrayOptions, TrayNone:
+	case TrayMainWindow, TrayOptions, TrayIdeaList, TrayNone:
 		c.TrayLeftClick = a
 	default:
 		fixes = append(fixes, fmt.Sprintf("tray_left_click=%q inconnu, %q applique", string(c.TrayLeftClick), string(TrayMainWindow)))
 		c.TrayLeftClick = ""
 	}
+	// Fichiers d'IdeaList : chemins vides et doublons retires (sans
+	// distinction de casse, comme le systeme de fichiers).
+	files := make([]string, 0, len(c.IdeaList.Files))
+	seenFiles := map[string]bool{}
+	for _, f := range c.IdeaList.Files {
+		f = strings.TrimSpace(f)
+		if f == "" || seenFiles[strings.ToLower(f)] {
+			continue
+		}
+		seenFiles[strings.ToLower(f)] = true
+		files = append(files, f)
+	}
+	if len(files) != len(c.IdeaList.Files) {
+		fixes = append(fixes, "idealist.files : chemins vides ou en double retires")
+	}
+	c.IdeaList.Files = files
+
 	if c.Watchers == nil {
 		c.Watchers = []Watcher{}
 	}

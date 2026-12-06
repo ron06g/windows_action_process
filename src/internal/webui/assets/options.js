@@ -15,6 +15,7 @@ const ONGLET = {
   detection: "surveillance", intervalle: "surveillance", delaiInit: "surveillance",
   declencherSiPresent: "surveillance", masquerConsoles: "surveillance",
   niveauJournal: "avance", dureeMaxScript: "avance",
+  idealist: "idealist", idealistFichiers: "idealist", idealistFermer: "idealist",
 };
 
 // Bornes des champs numeriques, identiques a celles de ProcWatch.
@@ -26,8 +27,18 @@ const BORNES = {
 let initial = null;
 let courant = null;
 let enCours = false;
+// Nom, source et existence des fichiers d'IdeaList, par chemin.
+let infosFichiers = {};
 
-const egal = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-9 : a === b);
+function egal(a, b) {
+  if (typeof a === "number" && typeof b === "number") {
+    return Math.abs(a - b) < 1e-9;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  return a === b;
+}
 const copie = (v) => JSON.parse(JSON.stringify(v));
 const secondes = (s) => String(s).replace(".", ",") + " s";
 
@@ -105,8 +116,99 @@ function afficher() {
   curseur.disabled = !scrutation;
   $("#ligne-intervalle").classList.toggle("desactivee", !scrutation);
 
+  afficherFichiers();
   majModifications();
 }
+
+// --------------------------------------------------------------- fichiers d'IdeaList
+
+const ICONES = {
+  monter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
+  descendre: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+  retirer: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+};
+
+function element(balise, classe, texte) {
+  const el = document.createElement(balise);
+  if (classe) {
+    el.className = classe;
+  }
+  if (texte !== undefined) {
+    el.textContent = texte;
+  }
+  return el;
+}
+
+function boutonIcone(icone, libelle, inactif, action, classe) {
+  const b = element("button", "icone" + (classe ? " " + classe : ""));
+  b.type = "button";
+  b.innerHTML = ICONES[icone];
+  b.setAttribute("aria-label", libelle);
+  b.title = libelle;
+  b.disabled = inactif;
+  b.addEventListener("click", action);
+  return b;
+}
+
+const nomDeFichier = (chemin) => chemin.split(/[\\/]/).pop().replace(/\.(md|markdown)$/i, "");
+
+function afficherFichiers() {
+  const liste = $("#liste-fichiers");
+  liste.replaceChildren();
+  const fichiers = courant.idealistFichiers || [];
+  if (fichiers.length === 0) {
+    liste.append(element("div", "vide", "Aucun fichier : ajoutez-en un pour commencer."));
+    return;
+  }
+  fichiers.forEach((chemin, i) => {
+    const info = infosFichiers[chemin] || {};
+    const ligne = element("div", "ligne");
+    const textes = element("span", "textes");
+    textes.append(element("span", "titre", info.nom || nomDeFichier(chemin)), element("code", "chemin copiable", chemin));
+    ligne.append(textes);
+    if (info.existe === false) {
+      ligne.append(element("span", "aide", "Créé à la première idée"));
+    }
+    ligne.append(
+      element("span", "source", info.source || "Fichier local"),
+      boutonIcone("monter", "Monter", i === 0, () => deplacerFichier(i, -1)),
+      boutonIcone("descendre", "Descendre", i === fichiers.length - 1, () => deplacerFichier(i, 1)),
+      boutonIcone("retirer", "Retirer de la liste (le fichier n'est pas supprimé)", false, () => retirerFichier(i), "supprimer"),
+    );
+    liste.append(ligne);
+  });
+}
+
+function deplacerFichier(i, sens) {
+  const f = [...courant.idealistFichiers];
+  [f[i], f[i + sens]] = [f[i + sens], f[i]];
+  courant.idealistFichiers = f;
+  afficher();
+}
+
+function retirerFichier(i) {
+  courant.idealistFichiers = courant.idealistFichiers.filter((_, k) => k !== i);
+  afficher();
+}
+
+$("#ajouter-fichier").addEventListener("click", () => {
+  pw.call("options.choisirFichier").catch((err) => message(err.message, "erreur"));
+});
+
+// Fichier choisi dans la boite de dialogue de Windows.
+pw.on("options.fichierChoisi", (info) => {
+  if (!courant) {
+    return;
+  }
+  infosFichiers[info.chemin] = info;
+  const deja = courant.idealistFichiers.some((c) => c.toLowerCase() === info.chemin.toLowerCase());
+  if (deja) {
+    message("Ce fichier figure déjà dans la liste.", "attention");
+    return;
+  }
+  courant.idealistFichiers = [...courant.idealistFichiers, info.chemin];
+  afficher();
+});
 
 function majModifications() {
   const liste = modifies();
@@ -275,6 +377,7 @@ for (const b of $$("[data-ouvrir]")) {
 
 pw.on("options.etat", afficherEtat);
 pw.on("options.message", (m) => message(m.texte, m.etat));
+pw.on("options.onglet", (nom) => choisirOnglet(nom));
 
 // Resultat d'une elevation (invite UAC) pour le demarrage de toutes les
 // sessions, connu apres coup.
@@ -336,9 +439,15 @@ async function charger() {
     document.querySelector("[data-ouvrir=journal]").disabled = !r.info.journal;
     $("#chemin-cache").textContent = r.info.cache;
     $("#runtime").textContent = r.info.runtime;
+    infosFichiers = r.fichiers || {};
     initial = r.valeurs;
     courant = copie(r.valeurs);
     afficher();
+    // Ouverture directe sur un onglet (options.html#idealist).
+    const onglet = location.hash.slice(1);
+    if (onglet && document.getElementById(onglet)) {
+      choisirOnglet(onglet);
+    }
     afficherDemarrage(r.demarrage);
     afficherEtat(r.etat);
   } catch (err) {

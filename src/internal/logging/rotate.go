@@ -15,6 +15,9 @@ const (
 // rotatingFile est un io.Writer qui bascule sur un nouveau fichier des que la
 // taille limite est atteinte. Volontairement minimaliste : pas de dependance
 // externe pour une fonction aussi simple.
+//
+// Le fichier n'est ouvert qu'a la premiere ecriture : un journal desactive
+// (niveau "off") ne cree rien sur le disque.
 type rotatingFile struct {
 	mu      sync.Mutex
 	path    string
@@ -24,27 +27,22 @@ type rotatingFile struct {
 	size    int64
 }
 
-func newRotatingFile(path string, maxSize int64, keep int) (*rotatingFile, error) {
+func newRotatingFile(path string, maxSize int64, keep int) *rotatingFile {
 	if maxSize <= 0 {
 		maxSize = defaultMaxSize
 	}
 	if keep < 0 {
 		keep = defaultKeep
 	}
-	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, fmt.Errorf("creation du repertoire de journal %s : %w", dir, err)
-		}
-	}
-
-	r := &rotatingFile{path: path, maxSize: maxSize, keep: keep}
-	if err := r.open(); err != nil {
-		return nil, err
-	}
-	return r, nil
+	return &rotatingFile{path: path, maxSize: maxSize, keep: keep}
 }
 
 func (r *rotatingFile) open() error {
+	if dir := filepath.Dir(r.path); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("creation du repertoire de journal %s : %w", dir, err)
+		}
+	}
 	f, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return fmt.Errorf("ouverture du journal %s : %w", r.path, err)
@@ -64,13 +62,20 @@ func (r *rotatingFile) Write(p []byte) (int, error) {
 	defer r.mu.Unlock()
 
 	if r.file == nil {
-		return len(p), nil
+		if err := r.open(); err != nil {
+			// Dossier protege ou disque plein : le message est perdu, mais
+			// l'application ne doit pas s'arreter pour autant.
+			return len(p), nil
+		}
 	}
 	if r.size+int64(len(p)) > r.maxSize {
 		if err := r.rotate(); err != nil {
 			// La rotation a echoue : on continue d'ecrire dans le fichier
 			// courant plutot que de perdre le message.
 			r.size = 0
+		}
+		if r.file == nil {
+			return len(p), nil
 		}
 	}
 

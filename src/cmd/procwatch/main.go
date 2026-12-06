@@ -56,7 +56,7 @@ func main() {
 	flag.StringVar(&opts.configPath, "config", "",
 		"chemin du fichier de configuration (defaut : config.json a cote de l'executable)")
 	flag.StringVar(&opts.logLevel, "loglevel", "",
-		"niveau de journalisation : debug, info, warn, error (surcharge la configuration)")
+		"niveau de journalisation : off, debug, info, warn, error (surcharge la configuration)")
 	flag.BoolVar(&opts.allowMultiple, "allow-multiple", false,
 		"autorise le lancement de plusieurs instances")
 	flag.BoolVar(&opts.console, "console", false,
@@ -110,9 +110,13 @@ func run(opts options) error {
 	webDataDir := filepath.Join(cacheRoot, appinfo.Name, "WebView2")
 
 	// --- Journal -----------------------------------------------------------
+	// Niveau provisoire, le temps de lire la configuration : seuls les
+	// avertissements passent. Le journal etant desactive par defaut, un
+	// premier lancement ne doit pas creer de fichier pour un simple message
+	// d'information.
 	logHandle := logging.Setup(logging.Options{
 		Path:    logPath,
-		Level:   firstNonEmpty(opts.logLevel, "info"),
+		Level:   firstNonEmpty(opts.logLevel, "warn"),
 		Console: opts.console,
 	})
 	defer func() { _ = logHandle.Close() }()
@@ -146,12 +150,14 @@ func run(opts options) error {
 	if err != nil {
 		return fmt.Errorf("%w\n\nFichier : %s", err, configPath)
 	}
+
+	// Le niveau choisi s'applique avant tout autre message, corrections de la
+	// configuration comprises : journal desactive, rien n'est ecrit.
+	cfg := store.Config()
+	logHandle.SetLevel(firstNonEmpty(opts.logLevel, cfg.LogLevel))
 	for _, fix := range fixes {
 		log.Warn("configuration corrigee automatiquement", "detail", fix)
 	}
-
-	cfg := store.Config()
-	logHandle.SetLevel(firstNonEmpty(opts.logLevel, cfg.LogLevel))
 
 	// --- Moteur ------------------------------------------------------------
 	prober := proc.NewSystemProber(log)

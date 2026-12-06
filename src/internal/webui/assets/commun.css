@@ -108,6 +108,20 @@ input[aria-invalid="true"] { border-color: var(--rouge); }
 input[type="range"] { flex: 1; accent-color: var(--accent); }
 .champ-unite { display: inline-flex; align-items: center; gap: 8px; color: var(--doux); }
 
+/* titre de section accompagne d'une action */
+.entete-section { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 0 8px; }
+.entete-section h2 { margin: 0; }
+.note { color: var(--doux); font-size: 12.5px; margin: 8px 2px 0; }
+.vide { padding: 16px; background: var(--carte); color: var(--doux); text-align: center; }
+.source { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+          white-space: nowrap; background: var(--fond); color: var(--doux); border: 1px solid var(--ligne); }
+button.icone { width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; border-radius: 6px;
+               border: 1px solid transparent; background: none; color: var(--doux); cursor: pointer; flex: none; }
+button.icone:hover:not(:disabled) { background: var(--carte-survol); border-color: var(--ligne); color: var(--texte); }
+button.icone:disabled { opacity: .35; cursor: default; }
+button.icone.supprimer:hover:not(:disabled) { background: var(--fond-erreur); color: var(--rouge); }
+button.icone svg { width: 14px; height: 14px; }
+
 button.bouton { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--ligne); background: var(--carte);
                 cursor: pointer; white-space: nowrap; min-height: 32px; }
 button.bouton:hover:not(:disabled) { background: var(--carte-survol); border-color: var(--ligne-forte); }

@@ -5,9 +5,11 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"procwatch/internal/appinfo"
 	"procwatch/internal/config"
+	"procwatch/internal/idealist"
 	"procwatch/internal/options"
 	"procwatch/internal/platform"
 	"procwatch/internal/webui"
@@ -20,7 +22,20 @@ import (
 
 const optionsKey = "options"
 
-func (a *App) showOptions() {
+func (a *App) showOptions() { a.openOptions("options.html") }
+
+// showOptionsTab ouvre les options sur un onglet donne (ou y bascule la
+// fenetre deja ouverte).
+func (a *App) showOptionsTab(tab string) {
+	if w := a.web.Find(optionsKey); w != nil {
+		_ = w.Emit("options.onglet", tab)
+		w.Focus()
+		return
+	}
+	a.openOptions("options.html#" + tab)
+}
+
+func (a *App) openOptions(page string) {
 	_, err := a.web.Open(webui.WindowSpec{
 		Key:           optionsKey,
 		Title:         "Options — " + appinfo.Name,
@@ -28,7 +43,7 @@ func (a *App) showOptions() {
 		Height:        760,
 		MinWidth:      760,
 		MinHeight:     560,
-		Page:          "options.html",
+		Page:          page,
 		Handler:       a.optionsHandler,
 		UnsavedPrompt: "Des modifications n'ont pas été enregistrées.\n\nFermer la fenêtre et les abandonner ?",
 		OnClosed:      func() { a.pushedState = "" },
@@ -43,7 +58,13 @@ func (a *App) optionsHandler(w *webui.Window, method string, data json.RawMessag
 	case "options.lire":
 		runtime, _ := a.web.RuntimeVersion()
 		mode, st := a.autostartState()
+		cfg := a.deps.Store.Config()
+		files := map[string]listFileInfo{}
+		for _, p := range cfg.IdeaList.Files {
+			files[p] = describeListFile(p)
+		}
 		return map[string]any{
+			"fichiers": files,
 			"info": map[string]string{
 				"version":       appinfo.FullVersion(),
 				"configuration": a.deps.Store.Path(),
@@ -51,10 +72,20 @@ func (a *App) optionsHandler(w *webui.Window, method string, data json.RawMessag
 				"cache":         a.web.DataDir(),
 				"runtime":       runtime,
 			},
-			"valeurs":   options.FromConfig(a.deps.Store.Config(), mode),
+			"valeurs":   options.FromConfig(cfg, mode),
 			"demarrage": st,
 			"etat":      a.liveState(),
 		}, nil
+
+	case "options.choisirFichier":
+		// Boite de dialogue modale : ouverte hors du rappel WebView2 en
+		// cours ; le choix revient par un evenement.
+		a.mw.Synchronize(func() {
+			if path, ok := chooseListFile(w.Handle()); ok {
+				_ = w.Emit("options.fichierChoisi", describeListFile(path))
+			}
+		})
+		return nil, nil
 
 	case "options.enregistrer":
 		return a.saveOptions(data)
@@ -80,6 +111,12 @@ func (a *App) optionsHandler(w *webui.Window, method string, data json.RawMessag
 		}[req.Quoi]
 		if path == "" {
 			return nil, fmt.Errorf("emplacement inconnu ou inactif : « %s »", req.Quoi)
+		}
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			if req.Quoi == "journal" {
+				return nil, fmt.Errorf("le journal n'existe pas encore : aucun message n'a été écrit (niveau « Désactivé » ?)")
+			}
+			return nil, fmt.Errorf("« %s » n'existe pas encore", path)
 		}
 		// L'ouverture passe par le shell : elle est differee hors du rappel
 		// WebView2 en cours.
@@ -119,6 +156,25 @@ func (a *App) saveOptions(data json.RawMessage) (any, error) {
 		"valeurs":   options.FromConfig(a.deps.Store.Config(), mode),
 		"demarrage": st,
 	}, nil
+}
+
+// listFileInfo decrit un fichier d'IdeaList pour la page d'options.
+type listFileInfo struct {
+	Chemin string `json:"chemin"`
+	Nom    string `json:"nom"`
+	Source string `json:"source"`
+	Existe bool   `json:"existe"`
+}
+
+func describeListFile(path string) listFileInfo {
+	info := listFileInfo{Chemin: path, Nom: idealist.BaseName(path), Source: idealist.Source(path, os.Getenv)}
+	if _, err := os.Stat(path); err == nil {
+		info.Existe = true
+		if f, err := idealist.Read(path); err == nil {
+			info.Nom = idealist.DisplayName(f.Doc, path)
+		}
+	}
+	return info
 }
 
 // reportAutostart transmet a la page le resultat d'une elevation. Si la page

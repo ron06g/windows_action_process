@@ -16,6 +16,7 @@ package ui
 import (
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 
 	"github.com/lxn/walk"
@@ -65,6 +66,7 @@ type App struct {
 
 	actMonitoring    *walk.Action
 	actNotifications *walk.Action
+	actIdeaList      *walk.Action
 
 	rulesTV    *walk.TableView
 	rulesModel *rulesModel
@@ -79,6 +81,9 @@ type App struct {
 	lastSnapshot engine.Snapshot
 	hasSnapshot  bool
 	pushedState  string
+
+	// idea suit la fenetre IdeaList et ses fichiers.
+	idea ideaListState
 
 	// quitting distingue une fermeture demandee par "Quitter" d'un simple clic
 	// sur la croix de la fenetre.
@@ -230,6 +235,8 @@ func (a *App) buildTray() error {
 		switch a.deps.Store.Config().TrayLeftClick.Normalized() {
 		case config.TrayOptions:
 			a.showOptions()
+		case config.TrayIdeaList:
+			a.toggleIdeaList()
 		case config.TrayNone:
 		default:
 			a.showMainWindow()
@@ -267,6 +274,10 @@ func (a *App) buildTray() error {
 		return err
 	}
 	if _, err := add("Ajouter un suivi...", a.onAddRule); err != nil {
+		return err
+	}
+	// Visible seulement quand IdeaList est activee (refreshMenu).
+	if a.actIdeaList, err = add("IdeaList", a.toggleIdeaList); err != nil {
 		return err
 	}
 	if err := sep(); err != nil {
@@ -343,6 +354,7 @@ func (a *App) OnConfigChange(cfg config.Config) {
 		}
 		a.pushOptionsConfig(cfg)
 		a.pushLiveState()
+		a.ideaListConfigChanged()
 	})
 }
 
@@ -376,6 +388,9 @@ func (a *App) refreshMenu(cfg config.Config) {
 	}
 	if a.actNotifications != nil {
 		_ = a.actNotifications.SetChecked(cfg.NotificationsEnabled)
+	}
+	if a.actIdeaList != nil {
+		_ = a.actIdeaList.SetVisible(cfg.IdeaList.Enabled)
 	}
 }
 
@@ -432,6 +447,11 @@ func (a *App) openConfig() {
 func (a *App) openLog() {
 	if a.deps.LogPath == "" {
 		showWarning(a.mw, appinfo.Name, "Aucun journal n'est actif.")
+		return
+	}
+	if _, err := os.Stat(a.deps.LogPath); os.IsNotExist(err) {
+		showInfo(a.mw, appinfo.Name, "Le journal n'existe pas encore : aucun message n'a ete ecrit.\n\n"+
+			"Il est desactive par defaut. Son niveau se regle dans Options, onglet Avance.")
 		return
 	}
 	if err := platform.OpenWithDefaultApp(a.deps.LogPath); err != nil {

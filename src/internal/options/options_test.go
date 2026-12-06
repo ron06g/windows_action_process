@@ -72,9 +72,43 @@ func TestFromConfig(t *testing.T) {
 		MasquerConsoles:     true,
 		DureeMaxScript:      0,
 		NiveauJournal:       "warn",
+		IdeaList:            false,
+		IdeaListFichiers:    []string{},
+		IdeaListFermer:      true,
 	}
-	if v != want {
+	if !reflect.DeepEqual(v, want) {
 		t.Fatalf("FromConfig =\n%+v\nattendu\n%+v", v, want)
+	}
+}
+
+func TestPatchIdeaList(t *testing.T) {
+	var p Patch
+	raw := `{"idealist":true,"idealistFermer":false,"idealistFichiers":["D:\\Projets\\IDEES.md","G:\\Mon Drive\\maison.MD"],"clicGauche":"idealist"}`
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	if err := p.Apply(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	il := cfg.IdeaList
+	if !il.Enabled || il.CloseOnBlur || len(il.Files) != 2 || cfg.TrayLeftClick != config.TrayIdeaList {
+		t.Fatalf("IdeaList non appliquee : %+v, clic %q", il, cfg.TrayLeftClick)
+	}
+
+	for _, bad := range []string{
+		`{"idealistFichiers":["relatif.md"]}`,
+		`{"idealistFichiers":["D:\\notes.txt"]}`,
+		`{"idealistFichiers":["D:\\a.md","d:\\A.md"]}`,
+	} {
+		var q Patch
+		if err := json.Unmarshal([]byte(bad), &q); err != nil {
+			t.Fatal(err)
+		}
+		c := config.Default()
+		if err := q.Apply(&c); err == nil {
+			t.Errorf("%s accepte", bad)
+		}
 	}
 }
 

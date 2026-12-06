@@ -16,7 +16,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const hostClassName = "ProcWatchWebHost"
+const (
+	hostClassName   = "ProcWatchWebHost"
+	flyoutClassName = "ProcWatchWebFlyout"
+
+	csDropShadow       = 0x00020000
+	dwmwaCornerPref    = 33 // DWMWA_WINDOW_CORNER_PREFERENCE (Windows 11)
+	dwmwcpRound        = 2  // DWMWCP_ROUND
+	flyoutMarginLogPix = 12
+)
 
 // wmDeferred execute les actions reportees d'une fenetre : une action
 // declenchee depuis un rappel WebView2 (fermer la fenetre, ouvrir le
@@ -64,26 +72,39 @@ type Window struct {
 	// closing : fermeture demandee par le programme, sans confirmation.
 	modified bool
 	closing  bool
+	// closeOnDeactivate : fermer quand la fenetre perd le focus.
+	closeOnDeactivate bool
 }
 
-// registerHostClass inscrit la classe des fenetres hotes. Le tremplin de la
-// procedure de fenetre est cree une seule fois pour toute la vie du
-// processus : windows.NewCallback n'est jamais libere.
+// registerHostClass inscrit les classes des fenetres hotes (normale et
+// volante, cette derniere avec une ombre). Le tremplin de la procedure de
+// fenetre est cree une seule fois pour toute la vie du processus :
+// windows.NewCallback n'est jamais libere.
 func registerHostClass() error {
 	classOnce.Do(func() {
 		brush, _, _ := procCreateSolidBrush.Call(uintptr(backgroundR) | uintptr(backgroundG)<<8 | uintptr(backgroundB)<<16)
-		name, _ := syscall.UTF16PtrFromString(hostClassName)
-		wc := win.WNDCLASSEX{
-			Style:         win.CS_HREDRAW | win.CS_VREDRAW,
-			LpfnWndProc:   windows.NewCallback(hostWndProc),
-			HInstance:     win.GetModuleHandle(nil),
-			HCursor:       win.LoadCursor(0, win.MAKEINTRESOURCE(win.IDC_ARROW)),
-			HbrBackground: win.HBRUSH(brush),
-			LpszClassName: name,
-		}
-		wc.CbSize = uint32(unsafe.Sizeof(wc))
-		if win.RegisterClassEx(&wc) == 0 {
-			classErr = fmt.Errorf("inscription de la classe de fenetre : %w", windows.GetLastError())
+		proc := windows.NewCallback(hostWndProc)
+		for _, c := range []struct {
+			name  string
+			style uint32
+		}{
+			{hostClassName, win.CS_HREDRAW | win.CS_VREDRAW},
+			{flyoutClassName, win.CS_HREDRAW | win.CS_VREDRAW | csDropShadow},
+		} {
+			name, _ := syscall.UTF16PtrFromString(c.name)
+			wc := win.WNDCLASSEX{
+				Style:         c.style,
+				LpfnWndProc:   proc,
+				HInstance:     win.GetModuleHandle(nil),
+				HCursor:       win.LoadCursor(0, win.MAKEINTRESOURCE(win.IDC_ARROW)),
+				HbrBackground: win.HBRUSH(brush),
+				LpszClassName: name,
+			}
+			wc.CbSize = uint32(unsafe.Sizeof(wc))
+			if win.RegisterClassEx(&wc) == 0 {
+				classErr = fmt.Errorf("inscription de la classe de fenetre : %w", windows.GetLastError())
+				return
+			}
 		}
 	})
 	return classErr
@@ -103,18 +124,30 @@ func newWindow(m *Manager, spec WindowSpec) (*Window, error) {
 	if err := registerHostClass(); err != nil {
 		return nil, err
 	}
-	className, _ := syscall.UTF16PtrFromString(hostClassName)
+	class, style, exStyle := hostClassName, uint32(win.WS_OVERLAPPEDWINDOW), uint32(0)
+	if spec.Flyout {
+		class, style = flyoutClassName, win.WS_POPUP|win.WS_CLIPCHILDREN
+		exStyle = win.WS_EX_TOOLWINDOW | win.WS_EX_TOPMOST
+	}
+	className, _ := syscall.UTF16PtrFromString(class)
 	title, _ := syscall.UTF16PtrFromString(spec.Title)
 
-	hwnd := win.CreateWindowEx(0, className, title, win.WS_OVERLAPPEDWINDOW,
+	hwnd := win.CreateWindowEx(exStyle, className, title, style,
 		win.CW_USEDEFAULT, win.CW_USEDEFAULT, 800, 600,
 		0, 0, win.GetModuleHandle(nil), nil)
 	if hwnd == 0 {
 		return nil, fmt.Errorf("creation de la fenetre : %w", windows.GetLastError())
 	}
 
-	w := &Window{m: m, spec: spec, hwnd: hwnd, openedAt: time.Now()}
+	w := &Window{m: m, spec: spec, hwnd: hwnd, openedAt: time.Now(), closeOnDeactivate: spec.CloseOnDeactivate}
 	hosts[hwnd] = w
+
+	if spec.Flyout {
+		// Coins arrondis de Windows 11 ; sans effet (et sans erreur
+		// genante) sur Windows 10.
+		pref := int32(dwmwcpRound)
+		_, _, _ = procDwmSetWindowAttribute.Call(uintptr(hwnd), dwmwaCornerPref, uintptr(unsafe.Pointer(&pref)), 4)
+	}
 
 	large, small := m.icons()
 	if large != 0 {
@@ -124,7 +157,11 @@ func newWindow(m *Manager, spec WindowSpec) (*Window, error) {
 		win.SendMessage(hwnd, win.WM_SETICON, 0, uintptr(small)) // ICON_SMALL
 	}
 
-	w.placeOnCursorMonitor()
+	if spec.Flyout {
+		w.placeFlyout()
+	} else {
+		w.placeOnCursorMonitor()
+	}
 	if spec.NoActivate {
 		win.ShowWindow(hwnd, win.SW_SHOWNOACTIVATE)
 	} else {
@@ -134,10 +171,9 @@ func newWindow(m *Manager, spec WindowSpec) (*Window, error) {
 	return w, nil
 }
 
-// placeOnCursorMonitor dimensionne la fenetre a l'echelle de l'ecran et la
-// centre dans la zone de travail de l'ecran ou se trouve le pointeur : celui
-// ou l'utilisateur vient de cliquer.
-func (w *Window) placeOnCursorMonitor() {
+// cursorMonitor rend la position du pointeur et l'ecran ou il se trouve :
+// celui ou l'utilisateur vient de cliquer.
+func cursorMonitor() (win.POINT, win.MONITORINFO, bool) {
 	var pt win.POINT
 	win.GetCursorPos(&pt)
 	probe := win.RECT{Left: pt.X, Top: pt.Y, Right: pt.X + 1, Bottom: pt.Y + 1}
@@ -145,7 +181,48 @@ func (w *Window) placeOnCursorMonitor() {
 
 	mi := win.MONITORINFO{}
 	mi.CbSize = uint32(unsafe.Sizeof(mi))
-	if !win.GetMonitorInfo(win.HMONITOR(hmon), &mi) {
+	ok := win.GetMonitorInfo(win.HMONITOR(hmon), &mi)
+	return pt, mi, ok
+}
+
+func clamp32(v, lo, hi int32) int32 { return max(lo, min(v, hi)) }
+
+// placeFlyout place une fenetre volante contre la barre des taches, au plus
+// pres du pointeur (donc de l'icone cliquee), quel que soit le bord ou se
+// trouve la barre.
+func (w *Window) placeFlyout() {
+	pt, mi, ok := cursorMonitor()
+	if !ok {
+		return
+	}
+	work, mon := mi.RcWork, mi.RcMonitor
+	dpi := w.dpi()
+	margin := scale(flyoutMarginLogPix, dpi)
+	width := min(scale(w.spec.Width, dpi), work.Right-work.Left-2*margin)
+	height := min(scale(w.spec.Height, dpi), work.Bottom-work.Top-2*margin)
+
+	// Barre en bas (cas courant, et repli si elle est masquee).
+	x := clamp32(pt.X-width/2, work.Left+margin, work.Right-width-margin)
+	y := work.Bottom - height - margin
+	switch {
+	case work.Top > mon.Top: // barre en haut
+		y = work.Top + margin
+	case work.Left > mon.Left: // barre a gauche
+		x = work.Left + margin
+		y = clamp32(pt.Y-height/2, work.Top+margin, work.Bottom-height-margin)
+	case work.Right < mon.Right: // barre a droite
+		x = work.Right - width - margin
+		y = clamp32(pt.Y-height/2, work.Top+margin, work.Bottom-height-margin)
+	}
+	win.SetWindowPos(w.hwnd, win.HWND_TOPMOST, x, y, width, height, win.SWP_NOACTIVATE)
+}
+
+// placeOnCursorMonitor dimensionne la fenetre a l'echelle de l'ecran et la
+// centre dans la zone de travail de l'ecran ou se trouve le pointeur : celui
+// ou l'utilisateur vient de cliquer.
+func (w *Window) placeOnCursorMonitor() {
+	_, mi, ok := cursorMonitor()
+	if !ok {
 		return
 	}
 	work := mi.RcWork
@@ -200,6 +277,8 @@ func (w *Window) handle(msg uint32, wParam, lParam uintptr) (uintptr, bool) {
 		result := win.DefWindowProc(w.hwnd, msg, wParam, lParam)
 		if wParam&0xffff != win.WA_INACTIVE {
 			w.focusContent()
+		} else if w.closeOnDeactivate {
+			w.Close()
 		}
 		return result, true
 
@@ -479,6 +558,12 @@ func (w *Window) messageReceived(args com) {
 		return
 	}
 
+	if req.Method == MethodClose {
+		out, _ := EncodeResponse(req.ID, nil, nil)
+		w.post(out)
+		w.Close()
+		return
+	}
 	if req.Method == MethodModified {
 		var modified bool
 		herr := json.Unmarshal(req.Data, &modified)
@@ -585,6 +670,14 @@ func (w *Window) Close() {
 		win.PostMessage(w.hwnd, win.WM_CLOSE, 0, 0)
 	}
 }
+
+// SetCloseOnDeactivate choisit si la fenetre se ferme en perdant le focus
+// (epingle d'une fenetre volante).
+func (w *Window) SetCloseOnDeactivate(on bool) { w.closeOnDeactivate = on }
+
+// Handle rend le handle Win32 de la fenetre, pour servir de proprietaire a
+// une boite de dialogue.
+func (w *Window) Handle() win.HWND { return w.hwnd }
 
 // Confirm pose une question oui/non dans une boite modale de la fenetre.
 // "Non" est le bouton par defaut.

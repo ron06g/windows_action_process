@@ -70,6 +70,7 @@ notification**, a cote de l'horloge.
 |----------------|------|
 | Ouvrir ProcWatch | Affiche la fenetre principale |
 | Ajouter un suivi... | Formulaire de creation d'une regle |
+| IdeaList | Ouvre ou ferme la liste d'idees (present si IdeaList est activee) |
 | Surveillance active | Suspend ou reprend la surveillance globale |
 | Notifications | Active ou coupe les bulles d'information |
 | Options... | Page d'options par onglets (voir ci-dessous) |
@@ -113,7 +114,8 @@ categories :
 |--------|----------|
 | General | Demarrage automatique ; clic gauche sur l'icone ; notifications |
 | Surveillance | Mode de detection et intervalle ; delai d'initialisation ; declenchement si le processus est deja la ; console des scripts masquee |
-| Avance | Niveau du journal ; duree maximale d'un script ; emplacements (configuration, journal, cache) ; version du moteur web |
+| IdeaList | Activation ; fichiers de liste (un onglet par fichier, ordre, ajout par la boite de dialogue de Windows) ; fermeture a la perte du focus |
+| Avance | Niveau du journal (desactive par defaut) ; duree maximale d'un script ; emplacements (configuration, journal, cache) ; version du moteur web |
 
 Une pastille signale l'onglet qui contient des modifications ; **Enregistrer**
 (ou Ctrl+S) n'envoie que les reglages modifies, **Annuler les modifications**
@@ -161,6 +163,36 @@ d'arguments) sont strictement identiques : seul le declencheur des cycles de
 verification change. Si la souscription echoue (service WMI arrete, par
 exemple), le moteur reste en scrutation et le signale dans le journal.
 
+### IdeaList
+
+Une liste d'idees legere, ouverte depuis l'icone (entree de menu, ou clic
+gauche si on le choisit dans les options) dans une fenetre volante posee
+contre la barre des taches. Un nouveau clic sur l'icone, Echap ou la perte du
+focus la referment ; l'epingle la garde ouverte.
+
+* **Un onglet par fichier `.md`**, choisi dans Options > IdeaList (fichier
+  existant ou a creer). Chaque idee est une ligne de liste de taches
+  Markdown : `- [ ] texte`, `- [x] texte`, deux espaces par niveau. Le
+  premier titre `# ...` du fichier donne le nom de l'onglet. Le reste du
+  fichier (texte libre, tableaux) est conserve tel quel : seules les lignes de
+  la liste sont reecrites, et une ligne non modifiee l'est a l'identique
+  (encodage, fins de ligne).
+* **Manipulation** : cocher, cliquer sur le texte pour le modifier, croix
+  rouge pour supprimer (Ctrl+Z annule), bouton **+** pour ajouter (Entree
+  enchaine une nouvelle idee). La poignee deplace une idee et ses sous-idees ;
+  glisser vers la droite ou la gauche change le niveau. Au clavier : Tab et
+  Maj+Tab (niveau, en saisie), Alt+fleches (deplacer, changer de niveau),
+  Espace (cocher), Suppr.
+* **Partage entre postes** : il suffit de choisir un fichier place dans un
+  dossier synchronise (Google Drive pour ordinateur, OneDrive, bibliotheques
+  Teams). ProcWatch ne se connecte a aucun service. Chaque modification est
+  ecrite aussitot ; si le fichier a change ailleurs entre-temps, elle est
+  rejouee sur sa derniere version (l'idee est retrouvee par son texte et
+  celui de ses parents). Tant que la fenetre est ouverte, les fichiers sont
+  relus toutes les 2 secondes pour afficher les changements venus d'ailleurs ;
+  au repos, rien ne tourne. Une copie de conflit laissee par le client de
+  synchronisation (`idees (1).md`...) est signalee.
+
 ### La fenetre de recherche de processus
 
 Ouverte par **Rechercher un processus...**, elle sert a mettre au point les
@@ -184,7 +216,8 @@ deja retenus sur le nom et le titre sont ouverts.
 
 Mode portable : `config.json` et `ProcWatch.log` sont lus et ecrits **a cote de
 l'executable**. L'ensemble (exe + config + scripts) peut donc etre deplace ou
-copie sur une cle USB.
+copie sur une cle USB. Le journal est desactive par defaut : `ProcWatch.log`
+n'est cree qu'une fois un niveau choisi (Options > Avance, ou `-loglevel`).
 
 Un autre emplacement peut etre impose :
 
@@ -245,7 +278,10 @@ avec un message qui le dit.
 | `fire_on_initial_state` | `false` | Declenche `start_script` si le processus est deja la au demarrage |
 | `hide_script_windows` | `true` | Masque la console des scripts `.bat` / `.ps1` |
 | `script_timeout_seconds` | `0` | Duree maximale d'un script (0 = illimitee) |
-| `log_level` | `"info"` | `debug`, `info`, `warn` ou `error` |
+| `log_level` | `"off"` | `off` (aucun journal : aucun fichier n'est cree), `debug`, `info`, `warn` ou `error` |
+| `idealist.enabled` | `false` | Active IdeaList |
+| `idealist.files` | `[]` | Fichiers de liste, dans l'ordre des onglets |
+| `idealist.close_on_blur` | `true` | Ferme IdeaList quand elle perd le focus |
 | `tray_left_click` | `"main_window"` | Clic gauche sur l'icone : `main_window`, `options` ou `none` |
 
 ### Options d'une regle

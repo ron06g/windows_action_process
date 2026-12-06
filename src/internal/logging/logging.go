@@ -2,8 +2,10 @@
 //
 // L'application n'ayant pas de console (compilation -H windowsgui), le journal
 // fichier est le seul moyen de diagnostiquer un script qui ne se declenche pas.
-// Il est donc volontairement toujours actif, avec rotation par taille pour ne
-// jamais grossir indefiniment.
+// Il est desactive par defaut (niveau "off") : le fichier n'est cree qu'a la
+// premiere ecriture reelle, de sorte qu'un journal desactive ne laisse aucune
+// trace sur le disque. Une rotation par taille l'empeche de grossir
+// indefiniment.
 package logging
 
 import (
@@ -17,7 +19,7 @@ import (
 type Options struct {
 	// Path est le fichier journal. Vide, seule la sortie standard est utilisee.
 	Path string
-	// Level vaut debug, info, warn ou error.
+	// Level vaut off, debug, info, warn ou error.
 	Level string
 	// MaxSizeBytes declenche la rotation (0 = valeur par defaut).
 	MaxSizeBytes int64
@@ -31,8 +33,9 @@ type Options struct {
 type Handle struct {
 	Logger *slog.Logger
 	Path   string
-	// Err contient l'erreur d'ouverture du fichier, le cas echeant. Elle n'est
-	// pas bloquante : l'application demarre malgre tout.
+	// Err est reserve aux erreurs de preparation du journal. Le fichier
+	// n'etant ouvert qu'a la premiere ecriture, un echec d'ouverture fait
+	// simplement perdre les messages, sans arreter l'application.
 	Err error
 
 	level *slog.LevelVar
@@ -50,13 +53,8 @@ func Setup(opts Options) *Handle {
 
 	var writers []io.Writer
 	if opts.Path != "" {
-		f, err := newRotatingFile(opts.Path, opts.MaxSizeBytes, opts.Keep)
-		if err != nil {
-			h.Err = err
-		} else {
-			h.file = f
-			writers = append(writers, f)
-		}
+		h.file = newRotatingFile(opts.Path, opts.MaxSizeBytes, opts.Keep)
+		writers = append(writers, h.file)
 	}
 	if opts.Console {
 		writers = append(writers, os.Stderr)
@@ -93,9 +91,14 @@ func (h *Handle) Close() error {
 	return h.file.Close()
 }
 
+// LevelOff est au-dessus de tous les niveaux : aucun message ne passe.
+const LevelOff = slog.Level(1 << 10)
+
 // ParseLevel convertit le libelle de configuration en niveau slog.
 func ParseLevel(s string) slog.Level {
 	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "off":
+		return LevelOff
 	case "debug":
 		return slog.LevelDebug
 	case "warn", "warning":

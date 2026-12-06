@@ -51,7 +51,9 @@ function Get-WebViewChildren([int]$rootId) {
 }
 
 Write-Host "Mesure de $Cycles cycles (environ $([int](25 + $Cycles * 6.5)) s)..."
-$proc = Start-Process -FilePath $copy -ArgumentList '-allow-multiple', '-webselftest', $Cycles, '-config', $cfg -PassThru
+# Le journal etant desactive par defaut, il est force ici : l'outil lit les
+# etapes de l'auto-test dans le journal.
+$proc = Start-Process -FilePath $copy -ArgumentList '-allow-multiple', '-loglevel', 'info', '-webselftest', $Cycles, '-config', $cfg -PassThru
 $rows = New-Object System.Collections.Generic.List[object]
 $remotes = New-Object System.Collections.Generic.HashSet[string]
 $deadline = (Get-Date).AddSeconds(60 + $Cycles * 10)

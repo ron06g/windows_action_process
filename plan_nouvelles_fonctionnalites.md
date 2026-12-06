@@ -50,6 +50,21 @@ existantes) ; libelles des pages accentues. Onglets Outils (Raccourcis,
 Visionneuses, IdeaList) ajoutes avec leur phase. Verifie : tests de
 `options` et `config`, logique de la page au navigateur integre (faux pont),
 enregistrement reel et capture de la fenetre dans ProcWatch.
+
+**Journal desactive par defaut (2026-12-06).** Nouveau niveau `off`, valeur
+par defaut ; le fichier n'est cree qu'a la premiere ecriture.
+
+**Phase 2 terminee (2026-12-06).** IdeaList : paquet `internal/idealist`
+(lecture/ecriture sans perte, operations, rejeu), fenetre volante dans
+`webui`, page avec glisser-deposer et clavier, onglet IdeaList des options,
+entree de menu et clic gauche. Ecarts au plan : surveillance par relecture
+toutes les 2 s pendant l'affichage seulement (pas de ReadDirectoryChangesW,
+peu fiable sur le lecteur virtuel de Google Drive) ; reglages
+"recharger quand le fichier change" et "modifications simultanees" de la
+maquette non retenus (toujours recharger, toujours rejouer) ; pas de
+prechargement. Verifie : tests de `idealist`, `config`, `options` ;
+interactions au navigateur integre (faux pont) ; essai reel (rejeu,
+surveillance, BOM et CRLF conserves, capture de la fenetre volante).
 - Effet de bord corrige : `webviewloader` modifie l'environnement du
   processus ; `executor.scriptEnv` le retire de celui des scripts.
 

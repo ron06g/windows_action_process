@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,14 @@ func TestUnmarshalKeepsDefaultsForAbsentKeys(t *testing.T) {
 	if cfg.InitDelaySeconds != DefaultInitDelaySeconds {
 		t.Fatalf("delai d'init = %d, attendu %d", cfg.InitDelaySeconds, DefaultInitDelaySeconds)
 	}
+	// Journal desactive par defaut ; un fichier qui le precise garde son choix.
+	if cfg.LogLevel != "off" {
+		t.Fatalf("niveau de journal par defaut = %q, attendu off", cfg.LogLevel)
+	}
+	explicit := Default()
+	if err := json.Unmarshal([]byte(`{"log_level":"info"}`), &explicit); err != nil || explicit.LogLevel != "info" {
+		t.Fatalf("niveau explicite perdu : %q, %v", explicit.LogLevel, err)
+	}
 }
 
 func TestNormalizeClampsAndRepairs(t *testing.T) {
@@ -66,7 +75,7 @@ func TestNormalizeClampsAndRepairs(t *testing.T) {
 	if cfg.InitDelaySeconds != DefaultInitDelaySeconds {
 		t.Fatalf("delai d'init non corrige : %d", cfg.InitDelaySeconds)
 	}
-	if cfg.LogLevel != "info" {
+	if cfg.LogLevel != DefaultLogLevel {
 		t.Fatalf("niveau de journal non corrige : %s", cfg.LogLevel)
 	}
 	if cfg.Watchers[0].Name != "steam.exe" {
@@ -182,6 +191,41 @@ func TestNormalizeTrayLeftClick(t *testing.T) {
 	}
 	if cfg.TrayLeftClick != "" || cfg.TrayLeftClick.Normalized() != TrayMainWindow {
 		t.Fatalf("action inconnue non corrigee : %q", cfg.TrayLeftClick)
+	}
+}
+
+func TestIdeaListDefaultsAndNormalize(t *testing.T) {
+	// Cle absente : desactivee, aucun fichier, fermeture a la perte du focus.
+	cfg := Default()
+	if err := json.Unmarshal([]byte(`{"log_level":"info"}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.IdeaList.Enabled || len(cfg.IdeaList.Files) != 0 || !cfg.IdeaList.CloseOnBlur {
+		t.Fatalf("valeurs par defaut : %+v", cfg.IdeaList)
+	}
+
+	// Cle partielle : les autres champs gardent leur valeur par defaut.
+	cfg = Default()
+	if err := json.Unmarshal([]byte(`{"idealist":{"enabled":true,"files":null}}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Normalize()
+	if !cfg.IdeaList.Enabled || cfg.IdeaList.Files == nil || !cfg.IdeaList.CloseOnBlur {
+		t.Fatalf("cle partielle : %+v", cfg.IdeaList)
+	}
+
+	cfg.IdeaList.Files = []string{` D:\a.md `, "", `d:\A.md`, `G:\Mon Drive\b.md`}
+	if fixes := cfg.Normalize(); len(fixes) == 0 {
+		t.Fatal("doublons non signales")
+	}
+	if want := []string{`D:\a.md`, `G:\Mon Drive\b.md`}; !reflect.DeepEqual(cfg.IdeaList.Files, want) {
+		t.Fatalf("fichiers : %q", cfg.IdeaList.Files)
+	}
+
+	clone := cfg.Clone()
+	clone.IdeaList.Files[0] = "modifie"
+	if cfg.IdeaList.Files[0] == "modifie" {
+		t.Fatal("Clone partage la liste des fichiers")
 	}
 }
 

@@ -64,6 +64,10 @@ var ErrUnknownMethod = errors.New("methode inconnue")
 // declenche une confirmation si l'utilisateur ferme la fenetre.
 const MethodModified = "webui.modifie"
 
+// MethodClose est traitee par webui lui-meme : la page demande la fermeture
+// de sa fenetre (touche Echap d'une fenetre volante, par exemple).
+const MethodClose = "webui.fermer"
+
 // ParseRequest decode un message recu d'une page.
 func ParseRequest(raw string) (Request, error) {
 	var r Request

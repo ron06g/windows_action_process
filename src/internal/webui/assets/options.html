@@ -30,6 +30,8 @@
     <button type="button" role="tab" id="onglet-general" aria-controls="general" aria-selected="true" data-onglet="general">Général<span class="marque-modif" aria-hidden="true"></span></button>
     <button type="button" role="tab" id="onglet-surveillance" aria-controls="surveillance" aria-selected="false" tabindex="-1" data-onglet="surveillance">Surveillance<span class="marque-modif" aria-hidden="true"></span></button>
     <span class="separateur" aria-hidden="true"></span>
+    <button type="button" role="tab" id="onglet-idealist" aria-controls="idealist" aria-selected="false" tabindex="-1" data-onglet="idealist">IdeaList<span class="marque-modif" aria-hidden="true"></span></button>
+    <span class="separateur" aria-hidden="true"></span>
     <button type="button" role="tab" id="onglet-avance" aria-controls="avance" aria-selected="false" tabindex="-1" data-onglet="avance">Avancé<span class="marque-modif" aria-hidden="true"></span></button>
   </nav>
 
@@ -62,6 +64,7 @@
           <select id="clicGauche" data-champ="clicGauche">
             <option value="main_window">Ouvrir la fenêtre principale</option>
             <option value="options">Ouvrir les options</option>
+            <option value="idealist">Ouvrir IdeaList</option>
             <option value="none">Ne rien faire</option>
           </select>
         </div>
@@ -109,12 +112,38 @@
       </div>
     </section>
 
+    <section role="tabpanel" id="idealist" aria-labelledby="onglet-idealist" hidden>
+      <h2>IdeaList</h2>
+      <div class="groupe">
+        <label class="ligne">
+          <span class="textes"><span class="titre">Activer IdeaList</span><span class="aide">Liste d'idées ouverte depuis l'icône (menu, ou clic gauche si on le choisit). Désactivée, rien n'est chargé.</span></span>
+          <input type="checkbox" class="interrupteur" data-champ="idealist">
+        </label>
+      </div>
+
+      <div class="entete-section">
+        <h2>Fichiers de projet <span class="aide">— un onglet par fichier .md</span></h2>
+        <button type="button" class="bouton" id="ajouter-fichier">+ Ajouter un fichier…</button>
+      </div>
+      <div class="groupe" id="liste-fichiers" aria-label="Fichiers de projet"></div>
+      <p class="note">Pour partager une liste entre postes ou avec une équipe, choisissez un fichier placé dans un dossier synchronisé par Google Drive pour ordinateur ou OneDrive (bibliothèques Teams comprises). ProcWatch ne se connecte à aucun service : il lit et écrit le fichier, le client de synchronisation fait le reste.</p>
+
+      <h2>Fenêtre</h2>
+      <div class="groupe">
+        <label class="ligne">
+          <span class="textes"><span class="titre">Fermer quand elle perd le focus</span><span class="aide">Comme les fenêtres de la zone de notification. L'épingle de la fenêtre la garde ouverte au cas par cas.</span></span>
+          <input type="checkbox" class="interrupteur" data-champ="idealistFermer">
+        </label>
+      </div>
+    </section>
+
     <section role="tabpanel" id="avance" aria-labelledby="onglet-avance" hidden>
       <h2>Journal et scripts</h2>
       <div class="groupe">
         <div class="ligne">
-          <span class="textes"><label class="titre" for="niveauJournal">Niveau du journal</label><span class="aide">« Débogage » détaille chaque cycle de surveillance : à réserver au diagnostic.</span></span>
+          <span class="textes"><label class="titre" for="niveauJournal">Niveau du journal</label><span class="aide">« Désactivé » n'écrit aucun fichier. « Débogage » détaille chaque cycle de surveillance : à réserver au diagnostic.</span></span>
           <select id="niveauJournal" data-champ="niveauJournal">
+            <option value="off">Désactivé</option>
             <option value="debug">Débogage</option>
             <option value="info">Information</option>
             <option value="warn">Avertissements</option>

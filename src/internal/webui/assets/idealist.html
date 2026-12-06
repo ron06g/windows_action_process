@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>IdeaList</title>
+<link rel="stylesheet" href="commun.css">
+<link rel="stylesheet" href="idealist.css">
+<script src="bridge.js"></script>
+<script src="idealist.js" defer></script>
+</head>
+<body>
+<div class="appli">
+  <header class="il-entete">
+    <svg class="il-logo" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#1d4689"/>
+      <path d="M10 11h12M10 16h12M10 21h7" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+    </svg>
+    <h1>IdeaList</h1>
+    <span class="il-source" id="source" hidden></span>
+    <button type="button" class="icone" id="epingle" aria-pressed="false" aria-label="Épingler : garder la fenêtre ouverte" title="Épingler : garder la fenêtre ouverte">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/></svg>
+    </button>
+    <button type="button" class="icone" id="reglages" aria-label="Options d'IdeaList" title="Options d'IdeaList">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+    </button>
+    <button type="button" class="icone" id="fermer" aria-label="Fermer (Échap)" title="Fermer (Échap)">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+
+  <nav class="onglets il-onglets" role="tablist" aria-label="Fichiers de projet" id="onglets"></nav>
+
+  <div class="il-bandeau" id="bandeau" role="status" hidden></div>
+
+  <div class="il-progression" id="progression" hidden>
+    <span id="compte"></span>
+    <span class="il-barre"><span id="barre"></span></span>
+  </div>
+
+  <main class="il-zone">
+    <ul class="il-liste" id="liste" aria-label="Idées"></ul>
+    <div class="il-vide" id="vide" hidden></div>
+  </main>
+
+  <footer class="il-pied">
+    <button type="button" class="il-ajouter" id="ajouter">
+      <span class="il-plus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+      Ajouter une idée
+    </button>
+    <span class="il-astuce">Tab : niveau · Alt+↑↓ : déplacer</span>
+  </footer>
+  <button type="button" class="il-chemin" id="chemin" title="Ouvrir le fichier dans l'éditeur par défaut"></button>
+
+  <div class="il-annulation" id="annulation" role="status" hidden>
+    <span id="annulation-texte"></span>
+    <button type="button" id="annulation-bouton">Annuler (Ctrl+Z)</button>
+  </div>
+</div>
+</body>
+</html>

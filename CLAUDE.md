@@ -142,8 +142,28 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
   suit la nouvelle valeur, un reglage en cours de saisie est conserve. Sans
   cette distinction, enregistrer annulerait en silence le changement venu
   d'ailleurs.
-- Les onglets Raccourcis, Visionneuses et IdeaList n'apparaissent qu'avec
-  leur phase (groupe "Outils" entre deux separateurs).
+- Les onglets Raccourcis et Visionneuses n'apparaissent qu'avec leur phase
+  (groupe "Outils" entre deux separateurs, ou IdeaList est deja).
+- `options.choisirFichier` ouvre la boite de dialogue de Windows (differee
+  hors du rappel WebView2) ; le choix revient par `options.fichierChoisi`.
+  `showOptionsTab` ouvre les options sur un onglet (`options.html#idealist`).
+
+### IdeaList
+
+- `internal/idealist` (portable, teste) : lecture et ecriture sans perte des
+  listes de taches Markdown, operations (cocher, texte, inserer, supprimer,
+  deplacer) et rejeu. Les operations portent un etat (cocher : `fait`
+  voulu), pas une bascule, et designent leur idee par `Ref` (rang, texte,
+  textes des parents) : rejouees sur une version modifiee ailleurs, elles
+  touchent la bonne idee ou echouent avec `ErrNotFound`.
+- `ui/idealist_web.go` : fenetre volante (`WindowSpec.Flyout`), relecture des
+  fichiers a l'ouverture puis toutes les 2 s tant qu'elle est visible
+  (jamais au repos), operation appliquee apres relecture si le fichier a
+  change (`File.Changed`), ecriture atomique sans `.bak`. La page ne peut
+  ecrire ni ouvrir qu'un fichier configure.
+- Clic sur l'icone pendant que la fenetre est ouverte : la perte du focus la
+  ferme avant que le clic n'arrive ; `ideaReopenGuard` evite de la rouvrir
+  aussitot (bascule ouvrir/fermer).
 
 ### Machine a etats d'une regle
 
@@ -178,7 +198,8 @@ Ne pas casser cet ordre en ajoutant un critere couteux avant les autres.
 `engine` (boucle), `procevents` (souscription WMI + hooks WinEvent du mode
 evenements), `executor` (analyse et lancement des commandes), `webui`
 (fenetres HTML WebView2 : hote Win32, liaisons COM, pont de messages,
-ressources embarquees), `options` (modele de la page d'options), `logging`,
+ressources embarquees), `options` (modele de la page d'options), `idealist`
+(listes d'idees Markdown), `logging`,
 `autostart` (cles Run session et machine ; un vrai service Windows est ecarte
 delibere : session 0 = pas de systray ni de scripts dans la session
 utilisateur), `platform` (instance unique, ShellExecute, RunElevated),
@@ -187,9 +208,9 @@ ou une CLI = ecrire un nouveau `cmd/`, sans toucher au reste. Le drapeau
 `-autostart-machine` est le mode assistant relance en eleve (UAC) par la page
 d'options pour ecrire la cle Run de la machine.
 
-`config`, `proc`, `engine`, `options`, `executor/command.go` et
-`webui/protocol.go` (protocole de messages, regles d'acces aux ressources) se
-compilent et se testent partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go`
+`config`, `proc`, `engine`, `options`, `idealist`, `logging`,
+`executor/command.go` et `webui/protocol.go` (protocole de messages, regles
+d'acces aux ressources) se compilent et se testent partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go`
 sont sous `//go:build windows`.
 
 ## Pieges (tous rencontres, tous couteux)
@@ -296,6 +317,16 @@ Ces options Chromium ne sont pas garanties par Microsoft : refaire
 aucun profil, rien de persistant dans le dossier de donnees. Les pages ne
 doivent donc compter sur aucun stockage du navigateur (localStorage,
 IndexedDB) : l'etat vit cote Go.
+
+**Journal desactive par defaut (`log_level: off`) : aucun fichier n'est
+cree.** `rotatingFile` n'ouvre le fichier qu'a la premiere ecriture, et le
+niveau provisoire du demarrage est `warn` (avant lecture de la
+configuration). Tout outil qui lit le journal doit forcer `-loglevel info`
+(c'est le cas de `tools\mesure_webview2.ps1`).
+
+**Dans une page, ne pas donner le focus par `requestAnimationFrame`** : le
+navigateur suspend ces rappels quand la page n'est pas affichee, et le focus
+n'arrive jamais. Le donner aussitot l'element insere dans le document.
 
 **Ne jamais fermer une fenetre web dans un rappel WebView2.** `Window.Close`
 poste `WM_CLOSE` ; les autres actions declenchees depuis un rappel passent par

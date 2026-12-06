@@ -77,6 +77,13 @@ type WindowSpec struct {
 	// fenetre alors que la page a signale des modifications non enregistrees
 	// (MethodModified). Vide : aucune confirmation.
 	UnsavedPrompt string
+	// Flyout fait une fenetre volante, a la maniere de celles de la zone de
+	// notification : sans barre de titre ni bouton dans la barre des taches,
+	// au premier plan, placee contre la barre des taches pres du pointeur.
+	Flyout bool
+	// CloseOnDeactivate ferme la fenetre quand elle perd le focus (modifiable
+	// ensuite par Window.SetCloseOnDeactivate, pour une epingle).
+	CloseOnDeactivate bool
 	// Page est le chemin de la page dans les ressources embarquees.
 	Page     string
 	Handler  Handler
@@ -160,7 +167,10 @@ func (m *Manager) Open(spec WindowSpec) (*Window, error) {
 	if _, err := m.RuntimeVersion(); err != nil {
 		return nil, err
 	}
-	if _, err := fs.Stat(m.assets, spec.Page); err != nil {
+	// La page peut porter un fragment (options.html#idealist) : il ne fait
+	// pas partie du nom de fichier.
+	file, _, _ := strings.Cut(spec.Page, "#")
+	if _, err := fs.Stat(m.assets, file); err != nil {
 		return nil, fmt.Errorf("page %q absente des ressources : %w", spec.Page, err)
 	}
 

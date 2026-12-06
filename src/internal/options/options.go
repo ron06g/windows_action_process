@@ -11,6 +11,7 @@ package options
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -117,6 +118,9 @@ type Values struct {
 	MasquerConsoles     bool      `json:"masquerConsoles"`
 	DureeMaxScript      int       `json:"dureeMaxScript"`
 	NiveauJournal       string    `json:"niveauJournal"`
+	IdeaList            bool      `json:"idealist"`
+	IdeaListFichiers    []string  `json:"idealistFichiers"`
+	IdeaListFermer      bool      `json:"idealistFermer"`
 }
 
 // FromConfig construit les valeurs presentees a partir de la configuration
@@ -133,6 +137,9 @@ func FromConfig(cfg config.Config, autostart Autostart) Values {
 		MasquerConsoles:     cfg.HideScriptWindows,
 		DureeMaxScript:      cfg.ScriptTimeoutSeconds,
 		NiveauJournal:       logLevel(cfg.LogLevel),
+		IdeaList:            cfg.IdeaList.Enabled,
+		IdeaListFichiers:    append([]string{}, cfg.IdeaList.Files...),
+		IdeaListFermer:      cfg.IdeaList.CloseOnBlur,
 	}
 }
 
@@ -143,7 +150,7 @@ func logLevel(s string) string {
 		return "warn"
 	}
 	if s == "" {
-		return "info"
+		return config.DefaultLogLevel
 	}
 	return s
 }
@@ -161,6 +168,9 @@ type Patch struct {
 	MasquerConsoles     *bool      `json:"masquerConsoles,omitempty"`
 	DureeMaxScript      *int       `json:"dureeMaxScript,omitempty"`
 	NiveauJournal       *string    `json:"niveauJournal,omitempty"`
+	IdeaList            *bool      `json:"idealist,omitempty"`
+	IdeaListFichiers    *[]string  `json:"idealistFichiers,omitempty"`
+	IdeaListFermer      *bool      `json:"idealistFermer,omitempty"`
 }
 
 // TouchesConfig indique si le patch modifie la configuration. Le demarrage
@@ -168,7 +178,8 @@ type Patch struct {
 func (p Patch) TouchesConfig() bool {
 	return p.ClicGauche != nil || p.Notifications != nil || p.Detection != nil ||
 		p.Intervalle != nil || p.DelaiInit != nil || p.DeclencherSiPresent != nil ||
-		p.MasquerConsoles != nil || p.DureeMaxScript != nil || p.NiveauJournal != nil
+		p.MasquerConsoles != nil || p.DureeMaxScript != nil || p.NiveauJournal != nil ||
+		p.IdeaList != nil || p.IdeaListFichiers != nil || p.IdeaListFermer != nil
 }
 
 // ValidateAutostart verifie le mode de demarrage demande, s'il y en a un.
@@ -234,15 +245,50 @@ func (p Patch) Apply(cfg *config.Config) error {
 	}
 	if p.NiveauJournal != nil {
 		switch v := *p.NiveauJournal; v {
-		case "debug", "info", "warn", "error":
+		case "off", "debug", "info", "warn", "error":
 			next.LogLevel = v
 		default:
 			return fmt.Errorf("niveau de journal inconnu : « %s »", v)
 		}
 	}
+	if p.IdeaList != nil {
+		next.IdeaList.Enabled = *p.IdeaList
+	}
+	if p.IdeaListFermer != nil {
+		next.IdeaList.CloseOnBlur = *p.IdeaListFermer
+	}
+	if p.IdeaListFichiers != nil {
+		files, err := validateListFiles(*p.IdeaListFichiers)
+		if err != nil {
+			return err
+		}
+		next.IdeaList.Files = files
+	}
 
 	*cfg = next
 	return nil
+}
+
+// validateListFiles verifie les fichiers d'IdeaList : chemins complets vers
+// des fichiers Markdown, sans doublon.
+func validateListFiles(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, f := range in {
+		f = strings.TrimSpace(f)
+		if !filepath.IsAbs(f) {
+			return nil, fmt.Errorf("chemin incomplet : « %s »", f)
+		}
+		if ext := strings.ToLower(filepath.Ext(f)); ext != ".md" && ext != ".markdown" {
+			return nil, fmt.Errorf("« %s » n'est pas un fichier Markdown (.md)", filepath.Base(f))
+		}
+		if seen[strings.ToLower(f)] {
+			return nil, fmt.Errorf("« %s » figure deux fois dans la liste", filepath.Base(f))
+		}
+		seen[strings.ToLower(f)] = true
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 // frenchNumber ecrit un nombre avec la virgule decimale.
