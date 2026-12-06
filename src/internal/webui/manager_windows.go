@@ -85,7 +85,11 @@ type WindowSpec struct {
 	// ensuite par Window.SetCloseOnDeactivate, pour une epingle).
 	CloseOnDeactivate bool
 	// Page est le chemin de la page dans les ressources embarquees.
-	Page     string
+	Page string
+	// Resource sert les ressources propres a la fenetre, demandees sous
+	// LocalPrefix (images d'un document Markdown) : contenu, ou false si la
+	// ressource est refusee. Le type est deduit de l'extension.
+	Resource func(name string) ([]byte, bool)
 	Handler  Handler
 	OnReady  func(w *Window)
 	OnClosed func()

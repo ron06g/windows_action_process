@@ -71,6 +71,7 @@ notification**, a cote de l'horloge.
 | Ouvrir ProcWatch | Affiche la fenetre principale |
 | Ajouter un suivi... | Formulaire de creation d'une regle |
 | IdeaList | Ouvre ou ferme la liste d'idees (present si IdeaList est activee) |
+| Ouvrir un fichier... | Ouvre un fichier Markdown, JSON, texte ou NFO dans sa visionneuse |
 | Surveillance active | Suspend ou reprend la surveillance globale |
 | Notifications | Active ou coupe les bulles d'information |
 | Options... | Page d'options par onglets (voir ci-dessous) |
@@ -118,8 +119,9 @@ categories :
 | General | Demarrage automatique ; clic gauche sur l'icone ; notifications |
 | Surveillance | Mode de detection et intervalle ; delai d'initialisation ; declenchement si le processus est deja la ; console des scripts masquee |
 | Raccourcis | Activation globale ; raccourcis clavier (voir ci-dessous) |
+| Visionneuses | Par categorie : commun (numeros de ligne, retour a la ligne, police, rechargement), Markdown, JSON, texte et NFO ; associations de fichiers |
 | IdeaList | Activation ; fichiers de liste (un onglet par fichier, ordre, ajout par la boite de dialogue de Windows) ; fermeture a la perte du focus |
-| Avance | Niveau du journal (desactive par defaut) ; duree maximale d'un script ; emplacements (configuration, journal, cache) ; version du moteur web |
+| Avance | Niveau du journal (desactive par defaut) ; duree maximale d'un script ; emplacements (configuration, journal, cache) ; retrait des associations de fichiers ; version du moteur web |
 
 Une pastille signale l'onglet qui contient des modifications ; **Enregistrer**
 (ou Ctrl+S) n'envoie que les reglages modifies, **Annuler les modifications**
@@ -232,6 +234,50 @@ premier plan, definies dans Options > Raccourcis. Trois types d'action :
 
 Sans raccourci actif, rien n'est charge.
 
+### Visionneuses
+
+Une fenetre par fichier, ouverte par **Ouvrir un fichier...** dans le menu de
+l'icone, par la ligne de commande (`ProcWatch.exe "C:\...\README.md"`) ou
+par un double-clic une fois ProcWatch associe au type de fichier. Si
+ProcWatch tourne deja, le fichier lui est transmis : il s'ouvre dans
+l'instance en cours, sans second processus.
+
+| Type | Extensions | Ce que fait la fenetre |
+|------|------------|------------------------|
+| Markdown | `.md`, `.markdown` | Lecture mise en forme avec sommaire ; **◫ Editer** : texte, vue divisee (l'apercu suit le texte) ou apercu, barre de mise en forme (gras, italique, titre, listes, code, lien, tableau) |
+| JSON | `.json` | **Lisible** (indente, replis par noeud) ou **Brut** (modifiable) ; verification a chaque frappe : l'erreur est expliquee avec sa ligne et sa colonne (« virgule attendue apres la valeur de « name » (ligne 14) ») et la correction proposee s'applique d'un clic ; Formater, Compacter, Trier les cles ; arborescence filtrable avec le chemin de chaque valeur (`$.watchers[0].start_script`) ; statistiques |
+| Texte | `.txt`, `.log` | Encodage detecte (BOM, UTF-8, sinon Windows-1252) et changeable ; edition a la demande |
+| NFO | `.nfo`, `.diz` | CP437 (dessins de l'epoque DOS), fond sombre, blocs jointifs, zoom, copie en Unicode ; lecture seule |
+
+Communs a toutes : numeros de ligne, recherche (Ctrl+F, F3, Maj+F3, respect
+de la casse), aller a la ligne (Ctrl+G), retour a la ligne, zoom
+(Ctrl+molette, Ctrl+plus, Ctrl+moins, Ctrl+0), barre d'etat (ligne, colonne,
+encodage, fins de ligne, taille), enregistrement Ctrl+S.
+
+* **Enregistrement** : atomique, dans l'encodage, la BOM et les fins de ligne
+  d'origine ; aucun `.bak` laisse a cote. Un caractere que l'encodage ne sait
+  pas representer est signale avec sa position, et un bouton enregistre en
+  UTF-8. Fermer une fenetre modifiee demande confirmation ; la barre de titre
+  porte « ● ».
+* **Fichier modifie ailleurs** : relu automatiquement si rien n'est en cours
+  dans la fenetre (reglable), sinon un bandeau propose de recharger ou de
+  garder sa version. Les fichiers ne sont surveilles que tant qu'une
+  visionneuse est ouverte.
+* **Securite** : le HTML d'un document Markdown n'est jamais execute ; les
+  images distantes ne sont pas chargees (aucune requete reseau) ; seules les
+  images locales voisines du document s'affichent. Un lien vers un autre
+  `.md`, `.json`, `.txt` ou `.nfo` s'ouvre dans ProcWatch, un lien web dans le
+  navigateur ; tout autre lien est ignore (il pourrait lancer un programme).
+* **Gros fichiers** : seules les lignes visibles sont construites. Au-dela de
+  4 Mo, la fenetre passe en lecture seule (selection limitee a l'ecran) ;
+  au-dela de 50 Mo, l'ouverture est refusee.
+* **Associations** : dans Options > Visionneuses, **Definir par defaut...**
+  inscrit ProcWatch dans « Ouvrir avec » (HKCU, sans elevation). Windows
+  protege le choix de l'application par defaut : la page des parametres
+  s'ouvre pour le confirmer, sauf pour un type de fichier que l'utilisateur
+  n'a encore associe a rien. Retrait : Options > Avance, ou
+  `ProcWatch.exe -unregister-files`.
+
 ### La fenetre de recherche de processus
 
 Ouverte par **Rechercher un processus...**, elle sert a mettre au point les
@@ -267,7 +313,9 @@ ProcWatch.exe -config "D:\config\procwatch.json"
 ou via la variable d'environnement `PROCWATCH_CONFIG`.
 
 Autres options : `-loglevel debug`, `-allow-multiple`, `-console`, `-version`,
-`-webdebug` (diagnostic des fenetres web, voir section 5).
+`-webdebug` (diagnostic des fenetres web, voir section 5), `-unregister-files`
+(retire ProcWatch des associations de fichiers). Un fichier passe en argument
+s'ouvre dans sa visionneuse.
 
 ---
 
@@ -324,6 +372,18 @@ avec un message qui le dit.
 | `tray_left_click` | `"main_window"` | Clic gauche sur l'icone : `main_window`, `options`, `idealist` ou `none` |
 | `hotkeys.enabled` | `true` | Active les raccourcis clavier (sans raccourci, rien n'est charge) |
 | `hotkeys.items` | `[]` | Raccourcis : voir ci-dessous |
+| `viewers.line_numbers` | `true` | Numeros de ligne des visionneuses |
+| `viewers.word_wrap` | `false` | Retour a la ligne automatique |
+| `viewers.font`, `viewers.font_size` | `"Cascadia Mono"`, `13` | Police du texte et du code (8 a 32) |
+| `viewers.reload_on_change` | `true` | Recharge un fichier modifie ailleurs, sauf modifications en cours |
+| `viewers.markdown.open_mode` | `"read"` | `read` (lecture), `split` (vue divisee) ou `source` (texte seul) |
+| `viewers.markdown.sync_scroll` | `true` | L'apercu suit le texte en vue divisee |
+| `viewers.json.open_mode` | `"pretty"` | `pretty` (lisible) ou `raw` (brut) |
+| `viewers.json.side_panel` | `"tree"` | `tree`, `stats` ou `none` |
+| `viewers.json.indent` | `2` | 2 ou 4 espaces, 0 pour une tabulation |
+| `viewers.text.txt_encoding` | `"auto"` | `auto`, `utf-8` ou `windows-1252` |
+| `viewers.text.nfo_encoding` | `"cp437"` | `cp437`, `auto` ou `utf-8` |
+| `viewers.text.nfo_dark` | `true` | Fond sombre pour les .nfo |
 
 ### Options d'un raccourci clavier
 
@@ -434,6 +494,11 @@ src/
     procevents/                 evenements systeme (WMI, hooks WinEvent)
     executor/                   analyse et execution des commandes
     hotkeys/                    raccourcis clavier : combinaisons, saisie simulee, presse-papier
+    textview/                   encodages et fins de ligne des visionneuses
+    jsonview/                   analyse JSON (erreurs expliquees), vue lisible, arborescence, statistiques
+    mdview/                     rendu Markdown (goldmark), sans HTML brut
+    viewer/                     fichier ouvert dans une visionneuse et requetes de sa page
+    fileassoc/                  inscription dans « Ouvrir avec » (HKCU)
     logging/                    journal avec rotation
     autostart/                  cles de registre Run (session et machine)
     platform/                   instance unique, ShellExecute, elevation UAC
@@ -481,10 +546,11 @@ go build ./...                 :: compilation de tous les paquets
 ```
 
 Les paquets `config`, `proc` (correspondance), `engine`, `executor`
-(analyse des commandes), `options`, `idealist` et `hotkeys` (combinaisons,
-validation, variables) se compilent et se testent sur tout systeme ; `ui`,
-`platform`, `autostart`, l'inventaire des processus et l'enregistrement des
-raccourcis sont sous `//go:build windows`.
+(analyse des commandes), `options`, `idealist`, `hotkeys` (combinaisons,
+validation, variables), `textview`, `jsonview`, `mdview` et `viewer` se
+compilent et se testent sur tout systeme ; `ui`, `platform`, `autostart`,
+l'inventaire des processus, l'enregistrement des raccourcis et les
+associations de fichiers sont sous `//go:build windows`.
 
 Regeneration des icones apres modification du visuel :
 
@@ -493,12 +559,12 @@ powershell -ExecutionPolicy Bypass -File tools\make_icon.ps1
 _compilation.bat /res
 ```
 
-### Fenetres web (en preparation)
+### Fenetres web
 
-Les prochaines fenetres (page d'options refaite, IdeaList, visionneuses
-Markdown, JSON, texte et NFO) seront des pages HTML affichees par WebView2, le
-moteur web integre a Windows. Plan : `plan_nouvelles_fonctionnalites.md`.
-Le socle est en place (paquet `webui`) et sert deja la page d'options.
+La page d'options, IdeaList et les visionneuses (Markdown, JSON, texte, NFO)
+sont des pages HTML affichees par WebView2, le moteur web integre a Windows
+(paquet `webui`). Plan et etat d'avancement :
+`plan_nouvelles_fonctionnalites.md`.
 L'option `-webdebug` ajoute au menu de l'icone une fenetre de diagnostic et
 active les outils de developpement. Sans le runtime WebView2 (integre a
 Windows 11, generalement deja present sur Windows 10), la page d'options

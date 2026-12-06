@@ -70,8 +70,121 @@ type Config struct {
 	IdeaList IdeaListConfig `json:"idealist"`
 	// Hotkeys regle les raccourcis clavier globaux.
 	Hotkeys HotkeysConfig `json:"hotkeys"`
+	// Viewers regle les visionneuses (Markdown, JSON, texte, NFO).
+	Viewers ViewersConfig `json:"viewers"`
 	// Watchers est la liste des regles de surveillance.
 	Watchers []Watcher `json:"watchers"`
+}
+
+// ViewersConfig regle les visionneuses de fichiers.
+type ViewersConfig struct {
+	// LineNumbers affiche les numeros de ligne dans toutes les vues texte.
+	LineNumbers bool `json:"line_numbers"`
+	// WordWrap replie les lignes longues au lieu de les faire defiler.
+	WordWrap bool   `json:"word_wrap"`
+	Font     string `json:"font"`
+	FontSize int    `json:"font_size"`
+	// ReloadOnChange recharge un fichier modifie sur le disque, sauf si des
+	// modifications sont en cours dans la fenetre.
+	ReloadOnChange bool                 `json:"reload_on_change"`
+	Markdown       MarkdownViewerConfig `json:"markdown"`
+	JSON           JSONViewerConfig     `json:"json"`
+	Text           TextViewerConfig     `json:"text"`
+}
+
+// MarkdownViewerConfig regle la visionneuse Markdown.
+type MarkdownViewerConfig struct {
+	// OpenMode : read (lecture), split (vue divisee) ou source (texte seul).
+	OpenMode   string `json:"open_mode"`
+	SyncScroll bool   `json:"sync_scroll"`
+}
+
+// JSONViewerConfig regle la visionneuse JSON.
+type JSONViewerConfig struct {
+	// OpenMode : pretty (lisible) ou raw (brut).
+	OpenMode string `json:"open_mode"`
+	// SidePanel : tree (arborescence), stats (statistiques) ou none.
+	SidePanel string `json:"side_panel"`
+	// Indent : 2 ou 4 espaces, 0 pour une tabulation.
+	Indent int `json:"indent"`
+}
+
+// TextViewerConfig regle la visionneuse de texte et de NFO.
+type TextViewerConfig struct {
+	// TxtEncoding : auto, utf-8 ou windows-1252.
+	TxtEncoding string `json:"txt_encoding"`
+	// NfoEncoding : cp437, auto ou utf-8.
+	NfoEncoding string `json:"nfo_encoding"`
+	NfoDark     bool   `json:"nfo_dark"`
+}
+
+// Bornes et valeurs des visionneuses.
+const (
+	DefaultViewerFont     = "Cascadia Mono"
+	DefaultViewerFontSize = 13
+	MinViewerFontSize     = 8
+	MaxViewerFontSize     = 32
+)
+
+// Valeurs admises des reglages a choix des visionneuses.
+var (
+	MarkdownOpenModes = []string{"read", "split", "source"}
+	JSONOpenModes     = []string{"pretty", "raw"}
+	JSONSidePanels    = []string{"tree", "stats", "none"}
+	JSONIndents       = []int{2, 4, 0}
+	TxtEncodings      = []string{"auto", "utf-8", "windows-1252"}
+	NfoEncodings      = []string{"cp437", "auto", "utf-8"}
+)
+
+// defaultViewers rend les reglages livres des visionneuses.
+func defaultViewers() ViewersConfig {
+	return ViewersConfig{
+		LineNumbers:    true,
+		Font:           DefaultViewerFont,
+		FontSize:       DefaultViewerFontSize,
+		ReloadOnChange: true,
+		Markdown:       MarkdownViewerConfig{OpenMode: "read", SyncScroll: true},
+		JSON:           JSONViewerConfig{OpenMode: "pretty", SidePanel: "tree", Indent: 2},
+		Text:           TextViewerConfig{TxtEncoding: "auto", NfoEncoding: "cp437", NfoDark: true},
+	}
+}
+
+// normalize ramene les reglages des visionneuses dans leurs valeurs admises.
+func (v *ViewersConfig) normalize() []string {
+	var fixes []string
+	def := defaultViewers()
+	choice := func(name string, val *string, allowed []string, fallback string) {
+		s := strings.ToLower(strings.TrimSpace(*val))
+		for _, a := range allowed {
+			if s == a {
+				*val = s
+				return
+			}
+		}
+		if s != "" {
+			fixes = append(fixes, fmt.Sprintf("viewers.%s=%q inconnu, %q applique", name, *val, fallback))
+		}
+		*val = fallback
+	}
+	v.Font = strings.TrimSpace(v.Font)
+	if v.Font == "" {
+		v.Font = def.Font
+	}
+	if v.FontSize < MinViewerFontSize || v.FontSize > MaxViewerFontSize {
+		fixes = append(fixes, fmt.Sprintf("viewers.font_size=%d hors bornes [%d..%d], ramene a %d",
+			v.FontSize, MinViewerFontSize, MaxViewerFontSize, def.FontSize))
+		v.FontSize = def.FontSize
+	}
+	choice("markdown.open_mode", &v.Markdown.OpenMode, MarkdownOpenModes, def.Markdown.OpenMode)
+	choice("json.open_mode", &v.JSON.OpenMode, JSONOpenModes, def.JSON.OpenMode)
+	choice("json.side_panel", &v.JSON.SidePanel, JSONSidePanels, def.JSON.SidePanel)
+	if v.JSON.Indent != 2 && v.JSON.Indent != 4 && v.JSON.Indent != 0 {
+		fixes = append(fixes, fmt.Sprintf("viewers.json.indent=%d invalide (2, 4 ou 0 pour une tabulation), ramene a 2", v.JSON.Indent))
+		v.JSON.Indent = def.JSON.Indent
+	}
+	choice("text.txt_encoding", &v.Text.TxtEncoding, TxtEncodings, def.Text.TxtEncoding)
+	choice("text.nfo_encoding", &v.Text.NfoEncoding, NfoEncodings, def.Text.NfoEncoding)
+	return fixes
 }
 
 // HotkeysConfig regle les raccourcis clavier globaux : actifs quelle que soit
@@ -348,6 +461,7 @@ func Default() Config {
 		// Actifs par defaut : un raccourci ajoute dans les options fonctionne
 		// sans autre manipulation. Sans raccourci, rien n'est charge.
 		Hotkeys:  HotkeysConfig{Enabled: true, Items: []Hotkey{}},
+		Viewers:  defaultViewers(),
 		Watchers: []Watcher{},
 	}
 }
@@ -501,6 +615,7 @@ func (c *Config) Normalize() []string {
 	c.IdeaList.Files = files
 
 	fixes = append(fixes, c.Hotkeys.normalize()...)
+	fixes = append(fixes, c.Viewers.normalize()...)
 
 	if c.Watchers == nil {
 		c.Watchers = []Watcher{}

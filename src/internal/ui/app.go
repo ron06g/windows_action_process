@@ -56,6 +56,11 @@ type Deps struct {
 	// WebSelfTest, s'il est positif, ouvre et ferme la fenetre de diagnostic
 	// autant de fois apres le demarrage, puis quitte. Sert aux mesures.
 	WebSelfTest int
+
+	// OpenFiles sont ouverts dans les visionneuses des le demarrage.
+	OpenFiles []string
+	// ListenFiles accepte les fichiers transmis par une autre instance.
+	ListenFiles bool
 }
 
 // App est l'application graphique.
@@ -94,6 +99,10 @@ type App struct {
 	hk          *hotkeys.Manager
 	hkStatus    map[string]hotkeys.Status
 	hkSuspended bool
+
+	// viewers suit les visionneuses ouvertes et la surveillance de leurs
+	// fichiers.
+	viewers viewersState
 
 	// quitting distingue une fermeture demandee par "Quitter" d'un simple clic
 	// sur la croix de la fenetre.
@@ -135,6 +144,19 @@ func New(deps Deps) (*App, error) {
 	a.refreshMenu(deps.Store.Config())
 	a.refreshRules()
 	a.startHotkeys()
+	if deps.ListenFiles {
+		if err := platform.ListenFiles(func(paths []string) {
+			// Appele pendant que l'autre instance attend : l'ouverture est
+			// differee.
+			a.mw.Synchronize(func() {
+				for _, p := range paths {
+					a.openViewer(p)
+				}
+			})
+		}); err != nil {
+			deps.Log.Warn("reception des fichiers d'une autre instance impossible", "erreur", err)
+		}
+	}
 
 	return a, nil
 }
@@ -144,6 +166,13 @@ func (a *App) Run() int {
 	defer a.dispose()
 	if a.deps.WebSelfTest > 0 {
 		go a.runWebSelfTest(a.deps.WebSelfTest)
+	}
+	if len(a.deps.OpenFiles) > 0 {
+		a.mw.Synchronize(func() {
+			for _, p := range a.deps.OpenFiles {
+				a.openViewer(p)
+			}
+		})
 	}
 	return a.mw.Run()
 }
@@ -292,6 +321,9 @@ func (a *App) buildTray() error {
 	}
 	// Visible seulement quand IdeaList est activee (refreshMenu).
 	if a.actIdeaList, err = add("IdeaList", a.toggleIdeaList); err != nil {
+		return err
+	}
+	if _, err := add("Ouvrir un fichier...", a.showViewerDialog); err != nil {
 		return err
 	}
 	if err := sep(); err != nil {

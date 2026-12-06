@@ -123,9 +123,12 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
   d'evenements via `combridge` (pont COM de go-webview2), chargeur
   `webviewloader` (sans DLL). Voir les pieges ci-dessous.
 - Modifications non enregistrees : la page appelle `pw.modifie(bool)`
-  (methode reservee `webui.modifie`) ; si `WindowSpec.UnsavedPrompt` est
-  renseigne, fermer la fenetre demande confirmation. `Window.Close` (fermeture
-  decidee par le programme) passe outre.
+  (methode reservee `webui.modifie`) ; la barre de titre prend alors « ● »
+  et, si `WindowSpec.UnsavedPrompt` est renseigne, fermer la fenetre demande
+  confirmation. `Window.Close` (fermeture decidee par le programme) passe
+  outre.
+- `WindowSpec.Resource` sert les ressources propres a une fenetre, demandees
+  sous `/local/` (images locales d'un document Markdown, par jeton opaque).
 
 ### Page d'options
 
@@ -142,9 +145,12 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
   suit la nouvelle valeur, un reglage en cours de saisie est conserve. Sans
   cette distinction, enregistrer annulerait en silence le changement venu
   d'ailleurs.
-- L'onglet Visionneuses n'apparaitra qu'avec sa phase (groupe "Outils" entre
-  deux separateurs, avec Raccourcis et IdeaList). Les styles propres a la
-  page vivent dans `assets/options.css`.
+- Groupe "Outils" entre deux separateurs : Raccourcis, Visionneuses (sous-
+  categories a gauche), IdeaList. Les styles propres a la page vivent dans
+  `assets/options.css`. Une liste deroulante a valeur numerique porte
+  `data-nombre`, sinon sa valeur partirait en chaine.
+- `options.association` (Definir par defaut..., Retirer) ecrit le registre
+  aussitot : action immediate, jamais a l'enregistrement des options.
 - `options.choisirFichier` ouvre la boite de dialogue de Windows (differee
   hors du rappel WebView2) ; le choix revient par `options.fichierChoisi`.
   `showOptionsTab` ouvre les options sur un onglet (`options.html#idealist`).
@@ -181,6 +187,34 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
   forme canonique, nom de la touche, verdict, avertissement), `raccourcis.suspendre`,
   evenements `options.raccourcisEtat` et `raccourcis.touche`. Le libelle
   garde ce que l'utilisateur a tape (AltGr, caractere produit).
+
+### Visionneuses
+
+- Portables et testes : `textview` (encodages, BOM, fins de ligne ; la page
+  ne voit que des "\n"), `jsonview` (analyseur maison : erreurs en francais
+  avec ligne et colonne UTF-16, correction proposee ; vue lisible avec
+  replis ; arborescence par rangs ; statistiques), `mdview` (goldmark, GFM,
+  sans HTML brut, `data-line` sur chaque bloc), `viewer` (`Doc` : fichier
+  ouvert, enregistrement atomique ; `Session` : toutes les requetes de la
+  page, `Handle`).
+- `ui/viewer_web.go` ne fait qu'ouvrir les fenetres (une par fichier, cle
+  `viewer:` + chemin) et surveiller les fichiers : attributs relus toutes
+  les 2 s tant qu'une visionneuse est ouverte, un seul signalement par
+  changement (`viewer.fichier`).
+- Page `viewer.html` : `zone.js` (zone de saisie transparente sur un calque
+  colore, gouttiere des numeros, seules les lignes visibles construites ;
+  mode simple en lecture seule au-dela de 4 Mo) et `viewer.js` (quatre
+  modes). JSON lisible : lecture seule, l'edition se fait en brut.
+- Ouverture : `ProcWatch.exe fichier` ; si une instance tourne, le chemin lui
+  est transmis (`platform.ForwardFiles`, WM_COPYDATA vers la fenetre de
+  messages `ProcWatchOuvrir`). Seule l'instance qui detient le verrou
+  d'instance unique ecoute (`Deps.ListenFiles`) : une instance d'essai
+  (`-allow-multiple`) n'intercepte rien.
+- `fileassoc` : ProgID, `OpenWithProgids`, capacites et
+  `RegisteredApplications` sous HKCU. Le choix par defaut est protege par
+  Windows (UserChoice) : page `ms-settings:defaultapps?registeredAppUser=`
+  sauf extension sans choix enregistre. Les tests ecrivent sous
+  `HKCU\Software\ProcWatch-essai`, jamais dans les vraies associations.
 
 ### IdeaList
 
@@ -230,6 +264,8 @@ Ne pas casser cet ordre en ajoutant un critere couteux avant les autres.
 
 `config` (donnees + ecriture atomique), `proc` (inventaire + correspondance),
 `hotkeys` (raccourcis clavier globaux, saisie simulee, presse-papier),
+`textview`, `jsonview`, `mdview`, `viewer` (visionneuses), `fileassoc`
+(associations de fichiers, HKCU),
 `engine` (boucle), `procevents` (souscription WMI + hooks WinEvent du mode
 evenements), `executor` (analyse et lancement des commandes), `webui`
 (fenetres HTML WebView2 : hote Win32, liaisons COM, pont de messages,
@@ -244,7 +280,8 @@ ou une CLI = ecrire un nouveau `cmd/`, sans toucher au reste. Le drapeau
 d'options pour ecrire la cle Run de la machine.
 
 `config`, `proc`, `engine`, `options`, `idealist`, `logging`, les fichiers
-portables de `hotkeys`,
+portables de `hotkeys`, `textview`, `jsonview`, `mdview`, `viewer`,
+`fileassoc/groups.go`,
 `executor/command.go` et `webui/protocol.go` (protocole de messages, regles
 d'acces aux ressources) se compilent et se testent partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go`
 sont sous `//go:build windows`.
@@ -385,6 +422,27 @@ une frappe injectee. Dans un crochet bas niveau, ce Ctrl porte le code de
 balayage `0x21D` : c'est ainsi que l'on distingue Ctrl+AltGr de AltGr seul.
 Dans la page, il arrive au meme instant que l'Alt droit (`timeStamp`).
 
+**Une grande zone de saisie (textarea) est recalculee en entier a chaque mise
+en page**, quoi qu'on modifie ailleurs dans la page et malgre `contain` :
+environ 3 ms par Mo, mesure. D'ou le mode simple de `zone.js` au-dela de
+4 Mo, et la regle de `Zone.rendre` : toutes les lectures de mise en page
+avant la moindre ecriture.
+
+**goldmark n'ecrit aucun attribut sur les blocs de code**, et les lignes d'un
+bloc delimite commencent a son contenu, pas a la ligne ```. `mdview` les
+rend lui-meme (`codeRenderer`). Les attributs `data-*` passent tous les
+filtres de goldmark.
+
+**golang.org/x/text v0.42 et suivantes exigent Go 1.26** : `go get` releve
+alors la directive `go` du module sans prevenir. Version figee a v0.41.
+
+**WebView2 : `alert` et `confirm` sont desactives** (dialogues du navigateur
+coupes). Une page ne demande jamais confirmation par ce moyen ; les
+fermetures passent par `WindowSpec.UnsavedPrompt`.
+
+**Ecrire les caracteres invisibles par leur code** (`0xFEFF`) dans le source
+Go, jamais litteralement : une BOM au milieu d'un fichier ne compile pas.
+
 **Pour attribuer un processus ou une connexion au moteur, ne pas se fier a
 l'identifiant du parent.** Windows ne le met pas a jour quand le parent meurt ;
 les nombreux processus ephemeres du moteur reutilisent des identifiants, et
@@ -425,8 +483,12 @@ La logique d'une page web se teste sans ProcWatch, dans le navigateur
 integre : un petit serveur local sert `internal/webui/assets` et fait
 preceder `bridge.js` d'un faux `window.chrome.webview` qui repond comme
 ProcWatch et consigne les messages envoyes. On clique, on lit l'etat par
-JavaScript, on simule les evenements pousses par Go. L'integration reelle se
-verifie ensuite par une capture de la vraie fenetre.
+JavaScript, on simule les evenements pousses par Go. Pour les visionneuses,
+le faux pont relaie les messages a une vraie `viewer.Session` (programme
+d'essai temporaire sous `cmd/`, qui peut importer les paquets internes, et
+retire ensuite) : la page est testee contre les vraies reponses de Go.
+L'integration reelle se verifie ensuite par une capture de la vraie fenetre
+(`PrintWindow`, drapeau 2 pour le contenu WebView2).
 
 Pour les fenetres web : `-webdebug` ajoute au menu de l'icone l'entree
 "Diagnostic WebView2..." (et active les outils de developpement) ;

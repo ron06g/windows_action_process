@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"procwatch/internal/appinfo"
 	"procwatch/internal/config"
+	"procwatch/internal/fileassoc"
 	"procwatch/internal/hotkeys"
 	"procwatch/internal/idealist"
 	"procwatch/internal/options"
@@ -83,7 +85,11 @@ func (a *App) optionsHandler(w *webui.Window, method string, data json.RawMessag
 			"demarrage":      st,
 			"etat":           a.liveState(),
 			"raccourcisEtat": a.hkStatus,
+			"associations":   associationStates(),
 		}, nil
+
+	case "options.association":
+		return a.changeAssociation(w, data)
 
 	case "raccourcis.tester":
 		return a.testHotkey(data)
@@ -218,6 +224,63 @@ func (a *App) testHotkey(data json.RawMessage) (any, error) {
 		res["message"] = capitalize(err.Error())
 	}
 	return res, nil
+}
+
+func associationStates() map[string]fileassoc.State {
+	st := map[string]fileassoc.State{}
+	for _, g := range fileassoc.Groups {
+		st[g.ID] = fileassoc.StateOf(g)
+	}
+	return st
+}
+
+// changeAssociation fait de ProcWatch l'application par defaut d'un type de
+// fichier (ou ouvre la page des parametres ou Windows le fait confirmer),
+// ou retire toutes ses inscriptions. Uniquement sur demande explicite de
+// l'utilisateur : le registre n'est jamais modifie en silence.
+func (a *App) changeAssociation(w *webui.Window, data json.RawMessage) (any, error) {
+	var req struct {
+		Groupe string `json:"groupe"`
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal(data, &req); err != nil {
+		return nil, err
+	}
+	exe := a.deps.ExePath
+	if exe == "" {
+		return nil, errors.New("emplacement de l'exécutable inconnu")
+	}
+	message := ""
+	switch req.Action {
+	case "retirer":
+		if err := fileassoc.Unregister(exe); err != nil {
+			return nil, err
+		}
+		message = "ProcWatch ne figure plus dans « Ouvrir avec »."
+	case "defaut":
+		g, ok := fileassoc.Find(req.Groupe)
+		if !ok {
+			return nil, fmt.Errorf("type de fichier inconnu : « %s »", req.Groupe)
+		}
+		direct, err := fileassoc.SetDefault(g, exe)
+		if err != nil {
+			return nil, err
+		}
+		if direct {
+			message = "ProcWatch ouvre désormais les fichiers " + strings.Join(g.Exts, ", ") + "."
+		} else {
+			message = "Windows demande de confirmer le choix : sélectionnez ProcWatch dans la page qui s'ouvre."
+			a.mw.Synchronize(func() {
+				if err := platform.OpenWithDefaultApp(fileassoc.SettingsURI); err != nil {
+					_ = platform.OpenWithDefaultApp("ms-settings:defaultapps")
+				}
+			})
+		}
+		a.deps.Log.Info("association de fichiers", "type", g.ID, "directe", direct)
+	default:
+		return nil, fmt.Errorf("action inconnue : « %s »", req.Action)
+	}
+	return map[string]any{"associations": associationStates(), "message": message}, nil
 }
 
 // suspendHotkeys suspend les raccourcis pendant la saisie d'une combinaison

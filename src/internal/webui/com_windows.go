@@ -108,6 +108,7 @@ var (
 	procCreateSolidBrush      = modGdi32.NewProc("CreateSolidBrush")
 	modUser32                 = windows.NewLazySystemDLL("user32.dll")
 	procMonitorFromRect       = modUser32.NewProc("MonitorFromRect")
+	procSetWindowTextW        = modUser32.NewProc("SetWindowTextW")
 	modShell32                = windows.NewLazySystemDLL("shell32.dll")
 	procExtractIconExW        = modShell32.NewProc("ExtractIconExW")
 	modDwmapi                 = windows.NewLazySystemDLL("dwmapi.dll")

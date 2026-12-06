@@ -229,6 +229,40 @@ func TestIdeaListDefaultsAndNormalize(t *testing.T) {
 	}
 }
 
+func TestViewersDefaultsAndNormalize(t *testing.T) {
+	// Cle absente : reglages livres.
+	cfg := Default()
+	if err := json.Unmarshal([]byte(`{"log_level":"info"}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if v := cfg.Viewers; !v.LineNumbers || v.WordWrap || v.Font != "Cascadia Mono" || v.FontSize != 13 ||
+		!v.ReloadOnChange || v.Markdown.OpenMode != "read" || v.JSON.SidePanel != "tree" || v.Text.NfoEncoding != "cp437" || !v.Text.NfoDark {
+		t.Fatalf("valeurs par defaut : %+v", v)
+	}
+
+	// Cle partielle : le reste garde sa valeur par defaut ; valeurs
+	// inconnues ramenees.
+	cfg = Default()
+	raw := `{"viewers":{"word_wrap":true,"font_size":99,"markdown":{"open_mode":"SPLIT"},"json":{"indent":3,"side_panel":"radar"},"text":{"txt_encoding":"ebcdic"}}}`
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	fixes := cfg.Normalize()
+	v := cfg.Viewers
+	if !v.WordWrap || v.FontSize != 13 || v.Markdown.OpenMode != "split" || !v.Markdown.SyncScroll ||
+		v.JSON.Indent != 2 || v.JSON.SidePanel != "tree" || v.JSON.OpenMode != "pretty" || v.Text.TxtEncoding != "auto" {
+		t.Fatalf("normalisation : %+v", v)
+	}
+	if len(fixes) != 4 {
+		t.Errorf("corrections : %q", fixes)
+	}
+	// Indentation par tabulation (0) admise.
+	cfg.Viewers.JSON.Indent = 0
+	if fixes := cfg.Normalize(); len(fixes) != 0 || cfg.Viewers.JSON.Indent != 0 {
+		t.Errorf("tabulation : %q", fixes)
+	}
+}
+
 func TestHotkeysDefaultsAndNormalize(t *testing.T) {
 	// Cle absente : actifs, aucun raccourci.
 	cfg := Default()

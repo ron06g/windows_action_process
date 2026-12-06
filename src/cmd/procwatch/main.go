@@ -22,6 +22,7 @@ import (
 	"procwatch/internal/config"
 	"procwatch/internal/engine"
 	"procwatch/internal/executor"
+	"procwatch/internal/fileassoc"
 	"procwatch/internal/logging"
 	"procwatch/internal/platform"
 	"procwatch/internal/proc"
@@ -41,6 +42,9 @@ type options struct {
 	autostartMachine string
 	webDebug         bool
 	webSelfTest      int
+	unregisterFiles  bool
+	// files sont les fichiers a ouvrir dans les visionneuses (arguments).
+	files []string
 }
 
 func main() {
@@ -67,8 +71,15 @@ func main() {
 		"fenetres web : outils de developpement et entree de menu du diagnostic")
 	flag.IntVar(&opts.webSelfTest, "webselftest", 0,
 		"usage interne (mesures) : ouvre et ferme N fois la fenetre de diagnostic, puis quitte")
+	flag.BoolVar(&opts.unregisterFiles, "unregister-files", false,
+		"retire ProcWatch des associations de fichiers (Ouvrir avec), puis quitte")
 	flag.BoolVar(&versionFlag, "version", false, "affiche la version et quitte")
 	flag.Parse()
+	for _, f := range flag.Args() {
+		if abs, err := filepath.Abs(f); err == nil {
+			opts.files = append(opts.files, abs)
+		}
+	}
 
 	if versionFlag {
 		platform.MessageBox(appinfo.Name, appinfo.Name+" "+appinfo.FullVersion(), false)
@@ -79,6 +90,15 @@ func main() {
 	// Run de la machine. Aucune interface, aucun verrou d'instance unique.
 	if opts.autostartMachine != "" {
 		os.Exit(applyMachineAutostart(opts))
+	}
+	if opts.unregisterFiles {
+		exe, _ := os.Executable()
+		if err := fileassoc.Unregister(exe); err != nil {
+			platform.MessageBox(appinfo.Name, "Associations de fichiers : "+err.Error(), true)
+			os.Exit(1)
+		}
+		platform.MessageBox(appinfo.Name, appinfo.Name+" ne figure plus dans « Ouvrir avec ».", false)
+		return
 	}
 
 	if err := run(opts); err != nil {
@@ -137,6 +157,16 @@ func run(opts options) error {
 		if err != nil {
 			log.Warn("verrou d'instance unique indisponible", "erreur", err)
 		} else if already {
+			// Fichiers a ouvrir : confies a l'instance en cours, qui les
+			// affiche. Elle peut etre en train de demarrer : quelques essais.
+			if len(opts.files) > 0 {
+				for try := 0; try < 15; try++ {
+					if platform.ForwardFiles(opts.files) {
+						return nil
+					}
+					time.Sleep(200 * time.Millisecond)
+				}
+			}
 			platform.MessageBox(appinfo.Name,
 				appinfo.Name+" est deja en cours d'execution.\n\n"+
 					"Son icone se trouve dans la zone de notification, pres de l'horloge.", false)
@@ -182,6 +212,10 @@ func run(opts options) error {
 		WebDataDir:      webDataDir,
 		WebDebug:        opts.webDebug,
 		WebSelfTest:     opts.webSelfTest,
+		OpenFiles:       opts.files,
+		// Seule l'instance qui detient le verrou recoit les fichiers des
+		// autres : une instance d'essai (-allow-multiple) ne les intercepte pas.
+		ListenFiles: !opts.allowMultiple,
 	})
 	if err != nil {
 		return fmt.Errorf("%w\n\nVerifiez que l'executable a bien ete compile avec "+

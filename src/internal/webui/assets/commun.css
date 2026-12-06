@@ -126,6 +126,7 @@ button.bouton { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--l
                 cursor: pointer; white-space: nowrap; min-height: 32px; }
 button.bouton:hover:not(:disabled) { background: var(--carte-survol); border-color: var(--ligne-forte); }
 button.bouton.principal { background: var(--accent); border-color: var(--accent); color: var(--accent-texte); font-weight: 600; }
+button.bouton.principal:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, black); border-color: color-mix(in srgb, var(--accent) 85%, black); }
 button.bouton:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 

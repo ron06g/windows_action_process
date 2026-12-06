@@ -124,6 +124,19 @@ type Values struct {
 	IdeaListFermer      bool        `json:"idealistFermer"`
 	Raccourcis          bool        `json:"raccourcis"`
 	RaccourcisListe     []Raccourci `json:"raccourcisListe"`
+	VisNumeros          bool        `json:"visNumeros"`
+	VisRetour           bool        `json:"visRetour"`
+	VisPolice           string      `json:"visPolice"`
+	VisTaille           int         `json:"visTaille"`
+	VisRecharger        bool        `json:"visRecharger"`
+	MdOuverture         string      `json:"mdOuverture"`
+	MdSynchro           bool        `json:"mdSynchro"`
+	JSONOuverture       string      `json:"jsonOuverture"`
+	JSONPanneau         string      `json:"jsonPanneau"`
+	JSONIndent          int         `json:"jsonIndent"`
+	TxtEncodage         string      `json:"txtEncodage"`
+	NfoEncodage         string      `json:"nfoEncodage"`
+	NfoSombre           bool        `json:"nfoSombre"`
 }
 
 // Raccourci est un raccourci clavier tel que la page l'affiche et le modifie.
@@ -160,6 +173,19 @@ func FromConfig(cfg config.Config, autostart Autostart) Values {
 		IdeaListFermer:      cfg.IdeaList.CloseOnBlur,
 		Raccourcis:          cfg.Hotkeys.Enabled,
 		RaccourcisListe:     shortcutsFrom(cfg.Hotkeys.Items),
+		VisNumeros:          cfg.Viewers.LineNumbers,
+		VisRetour:           cfg.Viewers.WordWrap,
+		VisPolice:           cfg.Viewers.Font,
+		VisTaille:           cfg.Viewers.FontSize,
+		VisRecharger:        cfg.Viewers.ReloadOnChange,
+		MdOuverture:         cfg.Viewers.Markdown.OpenMode,
+		MdSynchro:           cfg.Viewers.Markdown.SyncScroll,
+		JSONOuverture:       cfg.Viewers.JSON.OpenMode,
+		JSONPanneau:         cfg.Viewers.JSON.SidePanel,
+		JSONIndent:          cfg.Viewers.JSON.Indent,
+		TxtEncodage:         cfg.Viewers.Text.TxtEncoding,
+		NfoEncodage:         cfg.Viewers.Text.NfoEncoding,
+		NfoSombre:           cfg.Viewers.Text.NfoDark,
 	}
 }
 
@@ -244,6 +270,19 @@ type Patch struct {
 	IdeaListFermer      *bool        `json:"idealistFermer,omitempty"`
 	Raccourcis          *bool        `json:"raccourcis,omitempty"`
 	RaccourcisListe     *[]Raccourci `json:"raccourcisListe,omitempty"`
+	VisNumeros          *bool        `json:"visNumeros,omitempty"`
+	VisRetour           *bool        `json:"visRetour,omitempty"`
+	VisPolice           *string      `json:"visPolice,omitempty"`
+	VisTaille           *int         `json:"visTaille,omitempty"`
+	VisRecharger        *bool        `json:"visRecharger,omitempty"`
+	MdOuverture         *string      `json:"mdOuverture,omitempty"`
+	MdSynchro           *bool        `json:"mdSynchro,omitempty"`
+	JSONOuverture       *string      `json:"jsonOuverture,omitempty"`
+	JSONPanneau         *string      `json:"jsonPanneau,omitempty"`
+	JSONIndent          *int         `json:"jsonIndent,omitempty"`
+	TxtEncodage         *string      `json:"txtEncodage,omitempty"`
+	NfoEncodage         *string      `json:"nfoEncodage,omitempty"`
+	NfoSombre           *bool        `json:"nfoSombre,omitempty"`
 }
 
 // TouchesConfig indique si le patch modifie la configuration. Le demarrage
@@ -253,7 +292,70 @@ func (p Patch) TouchesConfig() bool {
 		p.Intervalle != nil || p.DelaiInit != nil || p.DeclencherSiPresent != nil ||
 		p.MasquerConsoles != nil || p.DureeMaxScript != nil || p.NiveauJournal != nil ||
 		p.IdeaList != nil || p.IdeaListFichiers != nil || p.IdeaListFermer != nil ||
-		p.Raccourcis != nil || p.RaccourcisListe != nil
+		p.Raccourcis != nil || p.RaccourcisListe != nil || p.touchesViewers()
+}
+
+func (p Patch) touchesViewers() bool {
+	return p.VisNumeros != nil || p.VisRetour != nil || p.VisPolice != nil || p.VisTaille != nil ||
+		p.VisRecharger != nil || p.MdOuverture != nil || p.MdSynchro != nil || p.JSONOuverture != nil ||
+		p.JSONPanneau != nil || p.JSONIndent != nil || p.TxtEncodage != nil || p.NfoEncodage != nil || p.NfoSombre != nil
+}
+
+// applyViewers applique les reglages des visionneuses, valides un a un.
+func (p Patch) applyViewers(v *config.ViewersConfig) error {
+	choice := func(val *string, allowed []string, label string, dst *string) error {
+		if val == nil {
+			return nil
+		}
+		for _, a := range allowed {
+			if *val == a {
+				*dst = a
+				return nil
+			}
+		}
+		return fmt.Errorf("%s inconnu : « %s »", label, *val)
+	}
+	setBool := func(val *bool, dst *bool) {
+		if val != nil {
+			*dst = *val
+		}
+	}
+	setBool(p.VisNumeros, &v.LineNumbers)
+	setBool(p.VisRetour, &v.WordWrap)
+	setBool(p.VisRecharger, &v.ReloadOnChange)
+	setBool(p.MdSynchro, &v.Markdown.SyncScroll)
+	setBool(p.NfoSombre, &v.Text.NfoDark)
+	if p.VisPolice != nil {
+		f := strings.TrimSpace(*p.VisPolice)
+		if f == "" || len(f) > 64 {
+			return fmt.Errorf("nom de police invalide : « %s »", *p.VisPolice)
+		}
+		v.Font = f
+	}
+	if p.VisTaille != nil {
+		if *p.VisTaille < config.MinViewerFontSize || *p.VisTaille > config.MaxViewerFontSize {
+			return fmt.Errorf("la taille du texte doit être comprise entre %d et %d", config.MinViewerFontSize, config.MaxViewerFontSize)
+		}
+		v.FontSize = *p.VisTaille
+	}
+	if p.JSONIndent != nil {
+		if *p.JSONIndent != 2 && *p.JSONIndent != 4 && *p.JSONIndent != 0 {
+			return fmt.Errorf("indentation inconnue : %d", *p.JSONIndent)
+		}
+		v.JSON.Indent = *p.JSONIndent
+	}
+	for _, c := range []error{
+		choice(p.MdOuverture, config.MarkdownOpenModes, "affichage Markdown", &v.Markdown.OpenMode),
+		choice(p.JSONOuverture, config.JSONOpenModes, "affichage JSON", &v.JSON.OpenMode),
+		choice(p.JSONPanneau, config.JSONSidePanels, "panneau JSON", &v.JSON.SidePanel),
+		choice(p.TxtEncodage, config.TxtEncodings, "encodage des .txt", &v.Text.TxtEncoding),
+		choice(p.NfoEncodage, config.NfoEncodings, "encodage des .nfo", &v.Text.NfoEncoding),
+	} {
+		if c != nil {
+			return c
+		}
+	}
+	return nil
 }
 
 // ValidateAutostart verifie le mode de demarrage demande, s'il y en a un.
@@ -347,6 +449,9 @@ func (p Patch) Apply(cfg *config.Config) error {
 			return err
 		}
 		next.Hotkeys.Items = items
+	}
+	if err := p.applyViewers(&next.Viewers); err != nil {
+		return err
 	}
 
 	*cfg = next

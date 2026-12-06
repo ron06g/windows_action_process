@@ -77,6 +77,18 @@ func TestFromConfig(t *testing.T) {
 		IdeaListFermer:      true,
 		Raccourcis:          true,
 		RaccourcisListe:     []Raccourci{},
+		VisNumeros:          true,
+		VisPolice:           "Cascadia Mono",
+		VisTaille:           13,
+		VisRecharger:        true,
+		MdOuverture:         "read",
+		MdSynchro:           true,
+		JSONOuverture:       "pretty",
+		JSONPanneau:         "tree",
+		JSONIndent:          2,
+		TxtEncodage:         "auto",
+		NfoEncodage:         "cp437",
+		NfoSombre:           true,
 	}
 	if !reflect.DeepEqual(v, want) {
 		t.Fatalf("FromConfig =\n%+v\nattendu\n%+v", v, want)
@@ -172,6 +184,38 @@ func TestShortcutsRejectedAtomically(t *testing.T) {
 			t.Errorf("%s accepte", raw)
 		} else if !reflect.DeepEqual(cfg, config.Default()) {
 			t.Errorf("%s : configuration modifiee malgre l'erreur", raw)
+		}
+	}
+}
+
+func TestPatchViewers(t *testing.T) {
+	var p Patch
+	raw := `{"visRetour":true,"visTaille":15,"visPolice":" Consolas ","mdOuverture":"split","jsonIndent":0,"jsonPanneau":"stats","nfoEncodage":"utf-8","nfoSombre":false}`
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		t.Fatal(err)
+	}
+	if !p.TouchesConfig() {
+		t.Fatal("les visionneuses font partie de la configuration")
+	}
+	cfg := config.Default()
+	if err := p.Apply(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	v := cfg.Viewers
+	if !v.WordWrap || v.FontSize != 15 || v.Font != "Consolas" || v.Markdown.OpenMode != "split" || v.JSON.Indent != 0 ||
+		v.JSON.SidePanel != "stats" || v.Text.NfoEncoding != "utf-8" || v.Text.NfoDark || !v.LineNumbers {
+		t.Fatalf("visionneuses : %+v", v)
+	}
+	for _, bad := range []string{`{"visTaille":4}`, `{"visPolice":"  "}`, `{"mdOuverture":"plein"}`, `{"jsonIndent":3}`, `{"txtEncodage":"cp437"}`} {
+		var q Patch
+		if err := json.Unmarshal([]byte(bad), &q); err != nil {
+			t.Fatal(err)
+		}
+		c := config.Default()
+		if err := q.Apply(&c); err == nil {
+			t.Errorf("%s accepte", bad)
+		} else if !reflect.DeepEqual(c, config.Default()) {
+			t.Errorf("%s : configuration modifiee malgre l'erreur", bad)
 		}
 	}
 }

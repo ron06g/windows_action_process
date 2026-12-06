@@ -64,6 +64,10 @@ var ErrUnknownMethod = errors.New("methode inconnue")
 // declenche une confirmation si l'utilisateur ferme la fenetre.
 const MethodModified = "webui.modifie"
 
+// LocalPrefix precede, dans l'adresse d'une ressource, celles que la fenetre
+// sert elle-meme (WindowSpec.Resource) au lieu des ressources embarquees.
+const LocalPrefix = "local/"
+
 // MethodClose est traitee par webui lui-meme : la page demande la fermeture
 // de sa fenetre (touche Echap d'une fenetre volante, par exemple).
 const MethodClose = "webui.fermer"
@@ -168,6 +172,16 @@ func ContentType(name string) string {
 		return "image/svg+xml"
 	case ".png":
 		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".bmp":
+		return "image/bmp"
+	case ".ico":
+		return "image/x-icon"
 	case ".woff2":
 		return "font/woff2"
 	default:

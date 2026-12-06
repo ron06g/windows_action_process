@@ -32,6 +32,7 @@
     <button type="button" role="tab" id="onglet-surveillance" aria-controls="surveillance" aria-selected="false" tabindex="-1" data-onglet="surveillance">Surveillance<span class="marque-modif" aria-hidden="true"></span></button>
     <span class="separateur" aria-hidden="true"></span>
     <button type="button" role="tab" id="onglet-raccourcis" aria-controls="raccourcis" aria-selected="false" tabindex="-1" data-onglet="raccourcis">Raccourcis<span class="marque-modif" aria-hidden="true"></span></button>
+    <button type="button" role="tab" id="onglet-visionneuses" aria-controls="visionneuses" aria-selected="false" tabindex="-1" data-onglet="visionneuses">Visionneuses<span class="marque-modif" aria-hidden="true"></span></button>
     <button type="button" role="tab" id="onglet-idealist" aria-controls="idealist" aria-selected="false" tabindex="-1" data-onglet="idealist">IdeaList<span class="marque-modif" aria-hidden="true"></span></button>
     <span class="separateur" aria-hidden="true"></span>
     <button type="button" role="tab" id="onglet-avance" aria-controls="avance" aria-selected="false" tabindex="-1" data-onglet="avance">Avancé<span class="marque-modif" aria-hidden="true"></span></button>
@@ -183,6 +184,127 @@
       <p class="note">Windows réserve certaines combinaisons (Win+L, Ctrl+Alt+Suppr…) et refuse celles qu'une autre application a déjà prises : la ligne du raccourci le signale. La saisie simulée ne parvient pas aux fenêtres lancées en administrateur, sauf si ProcWatch l'est aussi.</p>
     </section>
 
+    <section role="tabpanel" id="visionneuses" aria-labelledby="onglet-visionneuses" hidden>
+      <div class="categories">
+        <nav class="sous-onglets" aria-label="Types de fichiers">
+          <button type="button" data-categorie="vis-commun" aria-pressed="true">Commun</button>
+          <button type="button" data-categorie="vis-md" aria-pressed="false"><span class="ext">.md</span>Markdown</button>
+          <button type="button" data-categorie="vis-json" aria-pressed="false"><span class="ext">.json</span>JSON</button>
+          <button type="button" data-categorie="vis-txt" aria-pressed="false"><span class="ext">.txt</span>Texte et NFO</button>
+        </nav>
+        <div class="categorie-contenu">
+          <div id="vis-commun">
+            <h2>Commun à toutes les visionneuses</h2>
+            <div class="groupe">
+              <label class="ligne">
+                <span class="textes"><span class="titre">Numéros de ligne</span><span class="aide">Dans toutes les fenêtres : texte, NFO, JSON et source Markdown.</span></span>
+                <input type="checkbox" class="interrupteur" data-champ="visNumeros">
+              </label>
+              <label class="ligne">
+                <span class="textes"><span class="titre">Retour à la ligne automatique</span><span class="aide">Désactivé, les lignes longues défilent à l'horizontale.</span></span>
+                <input type="checkbox" class="interrupteur" data-champ="visRetour">
+              </label>
+              <div class="ligne">
+                <span class="textes"><label class="titre" for="visPolice">Police</label><span class="aide">Pour le texte, le code et le JSON.</span></span>
+                <select id="visPolice" data-champ="visPolice" style="min-width: 170px">
+                  <option value="Cascadia Mono">Cascadia Mono</option>
+                  <option value="Consolas">Consolas</option>
+                  <option value="Lucida Console">Lucida Console</option>
+                  <option value="Courier New">Courier New</option>
+                </select>
+                <select id="visTaille" data-champ="visTaille" data-nombre aria-label="Taille du texte" style="min-width: 76px">
+                  <option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option>
+                  <option value="15">15</option><option value="16">16</option><option value="18">18</option><option value="20">20</option>
+                </select>
+              </div>
+              <label class="ligne">
+                <span class="textes"><span class="titre">Recharger quand le fichier change</span><span class="aide">Sauf si des modifications sont en cours dans la fenêtre.</span></span>
+                <input type="checkbox" class="interrupteur" data-champ="visRecharger">
+              </label>
+            </div>
+          </div>
+
+          <div id="vis-md" hidden>
+            <h2>Markdown</h2>
+            <div class="groupe">
+              <div class="ligne association" data-groupe="md"></div>
+              <div class="ligne">
+                <span class="textes"><label class="titre" for="mdOuverture">Affichage à l'ouverture</label><span class="aide">Le bouton ◫ Éditer bascule ensuite à la demande.</span></span>
+                <select id="mdOuverture" data-champ="mdOuverture">
+                  <option value="read">Lecture</option>
+                  <option value="split">Vue divisée</option>
+                  <option value="source">Texte seul</option>
+                </select>
+              </div>
+              <label class="ligne">
+                <span class="textes"><span class="titre">Défilement synchronisé</span><span class="aide">En vue divisée, l'aperçu suit le texte en cours d'édition.</span></span>
+                <input type="checkbox" class="interrupteur" data-champ="mdSynchro">
+              </label>
+            </div>
+          </div>
+
+          <div id="vis-json" hidden>
+            <h2>JSON</h2>
+            <div class="groupe">
+              <div class="ligne association" data-groupe="json"></div>
+              <div class="ligne">
+                <span class="textes"><label class="titre" for="jsonOuverture">Affichage à l'ouverture</label><span class="aide">Brut : le texte tel qu'il est écrit, modifiable. Lisible : indenté, replis par nœud.</span></span>
+                <select id="jsonOuverture" data-champ="jsonOuverture">
+                  <option value="pretty">Lisible</option>
+                  <option value="raw">Brut</option>
+                </select>
+              </div>
+              <div class="ligne">
+                <span class="textes"><label class="titre" for="jsonPanneau">Panneau latéral</label><span class="aide">Ouvert par défaut à droite du contenu.</span></span>
+                <select id="jsonPanneau" data-champ="jsonPanneau">
+                  <option value="tree">Arborescence</option>
+                  <option value="stats">Statistiques</option>
+                  <option value="none">Aucun</option>
+                </select>
+              </div>
+              <div class="ligne">
+                <span class="textes"><label class="titre" for="jsonIndent">Indentation</label><span class="aide">Du bouton Formater et de la vue lisible.</span></span>
+                <select id="jsonIndent" data-champ="jsonIndent" data-nombre>
+                  <option value="2">2 espaces</option>
+                  <option value="4">4 espaces</option>
+                  <option value="0">Tabulation</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div id="vis-txt" hidden>
+            <h2>Texte <span class="ext">.txt</span> et NFO <span class="ext">.nfo</span></h2>
+            <div class="groupe">
+              <div class="ligne association" data-groupe="txt"></div>
+              <div class="ligne association" data-groupe="nfo"></div>
+              <div class="ligne">
+                <span class="textes"><label class="titre" for="txtEncodage">Encodage des .txt</label><span class="aide">Changeable ensuite dans la fenêtre.</span></span>
+                <select id="txtEncodage" data-champ="txtEncodage">
+                  <option value="auto">Détection automatique</option>
+                  <option value="utf-8">UTF-8</option>
+                  <option value="windows-1252">Windows-1252</option>
+                </select>
+              </div>
+              <div class="ligne">
+                <span class="textes"><label class="titre" for="nfoEncodage">Encodage des .nfo</label><span class="aide">CP437 restitue les dessins en caractères de l'époque DOS.</span></span>
+                <select id="nfoEncodage" data-champ="nfoEncodage">
+                  <option value="cp437">CP437 (DOS)</option>
+                  <option value="auto">Détection automatique</option>
+                  <option value="utf-8">UTF-8</option>
+                </select>
+              </div>
+              <label class="ligne">
+                <span class="textes"><span class="titre">Fond sombre pour les .nfo</span><span class="aide">Texte clair sur fond noir, comme à l'origine.</span></span>
+                <input type="checkbox" class="interrupteur" data-champ="nfoSombre">
+              </label>
+            </div>
+          </div>
+          <p class="note">Les visionneuses s'ouvrent aussi depuis le menu de l'icône (Ouvrir un fichier…) ou en passant un fichier à ProcWatch.exe.</p>
+        </div>
+      </div>
+    </section>
+
     <section role="tabpanel" id="idealist" aria-labelledby="onglet-idealist" hidden>
       <h2>IdeaList</h2>
       <div class="groupe">
@@ -240,6 +362,14 @@
         <div class="ligne">
           <span class="textes"><span class="titre">Cache des fenêtres</span><code class="chemin copiable" id="chemin-cache"></code></span>
           <button type="button" class="bouton" data-ouvrir="cache">Ouvrir</button>
+        </div>
+      </div>
+
+      <h2>Associations de fichiers</h2>
+      <div class="groupe">
+        <div class="ligne">
+          <span class="textes"><span class="titre">Retirer ProcWatch de « Ouvrir avec »</span><span class="aide" id="associations-etat">Retire les inscriptions faites depuis l'onglet Visionneuses (types de fichiers, Ouvrir avec).</span></span>
+          <button type="button" class="bouton" id="retirer-associations">Retirer</button>
         </div>
       </div>
 

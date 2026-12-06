@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Visionneuse — ProcWatch</title>
+<link rel="stylesheet" href="commun.css">
+<link rel="stylesheet" href="viewer.css">
+<script src="bridge.js"></script>
+<script src="zone.js" defer></script>
+<script src="viewer.js" defer></script>
+</head>
+<body>
+<div class="appli">
+  <div class="outils" id="outils" role="toolbar" aria-label="Outils"></div>
+
+  <div id="bandeaux"></div>
+
+  <div class="recherche" id="recherche" role="search" hidden>
+    <label class="visuellement-cache" for="q">Rechercher dans le document</label>
+    <input type="text" id="q" placeholder="Rechercher…" autocomplete="off" spellcheck="false">
+    <span class="compte" id="compte"></span>
+    <button type="button" class="outil" id="precedent" title="Résultat précédent (Maj+F3)" aria-label="Résultat précédent">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+    <button type="button" class="outil" id="suivant" title="Résultat suivant (F3)" aria-label="Résultat suivant">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button type="button" class="outil" id="casse" aria-pressed="false" title="Respecter la casse" style="font-weight: 600">Aa</button>
+    <span class="aller" id="aller-bloc"><label for="aller">Aller à la ligne (Ctrl+G)</label><input type="number" id="aller" min="1"></span>
+    <span class="espaceur"></span>
+    <button type="button" class="outil" id="fermer-recherche" title="Fermer (Échap)" aria-label="Fermer la recherche">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </div>
+
+  <main class="contenu" id="contenu"></main>
+
+  <footer class="statut" id="statut" role="status"></footer>
+</div>
+</body>
+</html>

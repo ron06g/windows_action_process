@@ -97,6 +97,35 @@ dans la vraie page d'options (suspension pendant la saisie, libelle AltGr,
 reprise). Reste a faire a la main : la saisie dans un navigateur et dans
 Word, avec un vrai clavier.
 
+**Phase 4 terminee (2026-12-06).** Visionneuses Markdown, JSON, texte et NFO :
+paquets portables `textview`, `jsonview`, `mdview`, `viewer` (session de
+fenetre testee hors Windows), page `viewer.html` (`zone.js` : zone de
+saisie sur calque colore, numeros, lignes visibles seules), ouverture par
+la ligne de commande avec transmission a l'instance en cours, entree de
+menu « Ouvrir un fichier... », associations (`fileassoc`), onglet
+Visionneuses des options. Ecarts au plan :
+- Surveillance par relecture des attributs toutes les 2 s, fenetre
+  ouverte seulement (comme IdeaList), pas de ReadDirectoryChangesW.
+- Edition sans bibliotheque (pas de CodeMirror) ; au-dela de 4 Mo, lecture
+  seule en mode simple (mesure : la zone de saisie coute ~3 ms par Mo a
+  chaque image) ; refus au-dela de 50 Mo comme prevu.
+- JSON : l'analyseur est ecrit pour l'occasion (messages et corrections),
+  la vue lisible est en lecture seule (edition en brut), l'arborescence
+  se charge par branche.
+- `.log` (texte) et `.diz` (NFO) ouverts aussi ; associations proposees
+  pour .md/.markdown, .json, .txt, .nfo.
+- Associations a la demande seulement (bouton), jamais automatiques.
+- Non fait : cocher une tache dans l'apercu Markdown.
+Verifie : tests des nouveaux paquets (aller-retour des encodages, erreurs
+JSON recoupees avec encoding/json, corrections qui reparent, rendu sans
+HTML ni image distante, enregistrement atomique, liens et images,
+associations dans une cle de registre d'essai) ; page au navigateur
+integre contre une vraie session Go (quatre modes, edition, correction,
+encodages, gros fichiers) ; essai reel : trois fichiers passes en
+argument, transmission a l'instance en cours (42 ms), image locale,
+rechargement apres modification sur le disque. Executable : 9,25 Mo
+(+0,84 Mo). Non verifie dans le vrai registre : « Definir par defaut... ».
+
 ---
 
 ## 1. Decisions prises

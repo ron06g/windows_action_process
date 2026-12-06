@@ -17,6 +17,10 @@ const ONGLET = {
   niveauJournal: "avance", dureeMaxScript: "avance",
   idealist: "idealist", idealistFichiers: "idealist", idealistFermer: "idealist",
   raccourcis: "raccourcis", raccourcisListe: "raccourcis",
+  visNumeros: "visionneuses", visRetour: "visionneuses", visPolice: "visionneuses", visTaille: "visionneuses",
+  visRecharger: "visionneuses", mdOuverture: "visionneuses", mdSynchro: "visionneuses", jsonOuverture: "visionneuses",
+  jsonPanneau: "visionneuses", jsonIndent: "visionneuses", txtEncodage: "visionneuses", nfoEncodage: "visionneuses",
+  nfoSombre: "visionneuses",
 };
 
 // Bornes des champs numeriques, identiques a celles de ProcWatch.
@@ -217,6 +221,66 @@ pw.on("options.fichierChoisi", (info) => {
   courant.idealistFichiers = [...courant.idealistFichiers, info.chemin];
   afficher();
 });
+
+// --------------------------------------------------------------- visionneuses
+
+for (const b of $$(".sous-onglets [data-categorie]")) {
+  b.addEventListener("click", () => {
+    for (const autre of $$(".sous-onglets [data-categorie]")) {
+      const actif = autre === b;
+      autre.setAttribute("aria-pressed", String(actif));
+      document.getElementById(autre.dataset.categorie).hidden = !actif;
+    }
+  });
+}
+
+const GROUPES = {
+  md: { exts: ".md", aide: "ProcWatch est proposé dans « Ouvrir avec ». Windows fait confirmer le choix par défaut." },
+  json: { exts: ".json", aide: "ProcWatch est proposé dans « Ouvrir avec ». Windows fait confirmer le choix par défaut." },
+  txt: { exts: ".txt", aide: "Proposé dans « Ouvrir avec » ; le Bloc-notes reste disponible." },
+  nfo: { exts: ".nfo", aide: "Windows associe souvent les .nfo aux informations système." },
+};
+let associations = {};
+
+// Les associations s'ecrivent dans le registre a la demande, pas a
+// l'enregistrement des options : ce sont des actions immediates.
+function afficherAssociations() {
+  for (const ligne of $$(".association")) {
+    const g = ligne.dataset.groupe;
+    const etat = associations[g] || {};
+    ligne.replaceChildren();
+    const textes = element("span", "textes");
+    textes.append(element("span", "titre", `Ouvrir les ${GROUPES[g].exts} avec ProcWatch`),
+      element("span", "aide", etat.proposee && !etat.defaut ? "Déjà proposé dans « Ouvrir avec »." : GROUPES[g].aide));
+    ligne.append(textes);
+    if (etat.defaut) {
+      ligne.append(element("span", "defaut", "✓ Par défaut"));
+    } else {
+      const b = element("button", "bouton", "Définir par défaut…");
+      b.type = "button";
+      b.addEventListener("click", () => changerAssociation(g, "defaut"));
+      ligne.append(b);
+    }
+  }
+  const aucune = !Object.values(associations).some((e) => e.proposee || e.defaut);
+  $("#retirer-associations").disabled = aucune;
+  $("#associations-etat").textContent = aucune
+    ? "ProcWatch ne figure dans « Ouvrir avec » pour aucun type de fichier."
+    : "Retire les inscriptions faites depuis l'onglet Visionneuses (types de fichiers, Ouvrir avec).";
+}
+
+async function changerAssociation(groupe, action) {
+  try {
+    const r = await pw.call("options.association", { groupe, action });
+    associations = r.associations;
+    afficherAssociations();
+    message(r.message, "ok");
+  } catch (err) {
+    message(err.message, "erreur");
+  }
+}
+
+$("#retirer-associations").addEventListener("click", () => changerAssociation("", "retirer"));
 
 // --------------------------------------------------------------- raccourcis clavier
 
@@ -795,7 +859,7 @@ function lireChamp(el) {
   const k = el.dataset.champ;
   if (el.type === "checkbox") {
     courant[k] = el.checked;
-  } else if (el.type === "number") {
+  } else if (el.type === "number" || el.hasAttribute("data-nombre")) {
     courant[k] = el.value.trim() === "" ? NaN : Number(el.value);
   } else {
     courant[k] = el.value;
@@ -951,6 +1015,8 @@ async function charger() {
     $("#runtime").textContent = r.info.runtime;
     infosFichiers = r.fichiers || {};
     etatsRaccourcis = r.raccourcisEtat || {};
+    associations = r.associations || {};
+    afficherAssociations();
     initial = r.valeurs;
     courant = copie(r.valeurs);
     afficher();

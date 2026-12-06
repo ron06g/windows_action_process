@@ -84,8 +84,22 @@ func (s *SingleInstance) Release() {
 
 // OpenWithDefaultApp ouvre un fichier ou un dossier avec l'application
 // associee (config.json dans l'editeur de texte, journal dans le bloc-notes).
-func OpenWithDefaultApp(path string) error {
-	verb, err := windows.UTF16PtrFromString("open")
+func OpenWithDefaultApp(path string) error { return OpenWithVerb(path, "open") }
+
+// EditFile ouvre un fichier dans l'editeur que Windows lui associe (verbe
+// "edit"), a defaut propose la boite « Ouvrir avec ». Le verbe "open"
+// pourrait designer ProcWatch lui-meme.
+func EditFile(path string) error {
+	if err := OpenWithVerb(path, "edit"); err == nil {
+		return nil
+	}
+	return OpenWithVerb(path, "openas")
+}
+
+// OpenWithVerb execute un verbe du shell (open, edit, openas...) sur un
+// fichier.
+func OpenWithVerb(path, verbName string) error {
+	verb, err := windows.UTF16PtrFromString(verbName)
 	if err != nil {
 		return err
 	}

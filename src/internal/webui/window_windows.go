@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -511,7 +512,15 @@ func (w *Window) resourceRequested(args com) {
 	status, reason := 200, "OK"
 	name, ok := AssetPath(uri)
 	var body []byte
-	if ok {
+	switch {
+	case ok && strings.HasPrefix(name, LocalPrefix):
+		// Ressource propre a la fenetre (image d'un document) : servie
+		// seulement si la fenetre la reconnait.
+		ok = false
+		if w.spec.Resource != nil {
+			body, ok = w.spec.Resource(strings.TrimPrefix(name, LocalPrefix))
+		}
+	case ok:
 		if body, err = fs.ReadFile(w.m.assets, name); err != nil {
 			ok = false
 		}
@@ -567,8 +576,9 @@ func (w *Window) messageReceived(args com) {
 	if req.Method == MethodModified {
 		var modified bool
 		herr := json.Unmarshal(req.Data, &modified)
-		if herr == nil {
+		if herr == nil && modified != w.modified {
 			w.modified = modified
+			w.showModified()
 		}
 		out, _ := EncodeResponse(req.ID, nil, herr)
 		w.post(out)
@@ -578,6 +588,18 @@ func (w *Window) messageReceived(args com) {
 	data, herr := w.call(req)
 	out, _ := EncodeResponse(req.ID, data, herr)
 	w.post(out)
+}
+
+// showModified signale dans la barre de titre des modifications non
+// enregistrees : « ● README.md — Markdown ».
+func (w *Window) showModified() {
+	title := w.spec.Title
+	if w.modified {
+		title = "● " + title
+	}
+	if p, err := syscall.UTF16PtrFromString(title); err == nil {
+		procSetWindowTextW.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(p)))
+	}
 }
 
 // call execute le gestionnaire en le protegeant : une panique dans une page

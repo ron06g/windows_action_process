@@ -70,3 +70,14 @@ kbd { display: inline-block; padding: 1px 7px; border: 1px solid var(--ligne-for
 button.variable { padding: 0 5px; border: 1px solid var(--ligne); border-radius: 4px; background: var(--carte);
                   font: 12px var(--mono); color: var(--texte); cursor: pointer; }
 button.variable:hover { border-color: var(--ligne-forte); }
+
+/* onglet Visionneuses : categories a gauche */
+.categories { display: flex; gap: 20px; }
+.sous-onglets { width: 176px; flex: none; display: grid; align-content: start; gap: 2px; margin-top: 20px; }
+.sous-onglets button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px;
+                       background: none; color: var(--doux); text-align: left; cursor: pointer; }
+.sous-onglets button:hover { background: var(--carte-survol); color: var(--texte); }
+.sous-onglets button[aria-pressed="true"] { background: var(--carte); color: var(--texte); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+.categorie-contenu { flex: 1; min-width: 0; }
+.ext { font: 600 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: var(--segments, #e4e8ee); color: var(--doux); }
+.association .defaut { font-size: 12.5px; font-weight: 600; color: var(--vert); white-space: nowrap; }
