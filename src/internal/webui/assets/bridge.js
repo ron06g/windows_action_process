@@ -12,6 +12,7 @@
   const pending = new Map();
   const listeners = new Map();
   let nextId = 1;
+  let dernierEtatModifie = false;
 
   if (webview) {
     webview.addEventListener("message", (e) => {
@@ -59,6 +60,15 @@
         listeners.set(event, []);
       }
       listeners.get(event).push(fn);
+    },
+    // Signale des modifications non enregistrees : ProcWatch demandera
+    // confirmation si l'utilisateur ferme la fenetre.
+    modifie(etat) {
+      etat = !!etat;
+      if (etat !== dernierEtatModifie) {
+        dernierEtatModifie = etat;
+        window.pw.call("webui.modifie", etat).catch(() => {});
+      }
     },
   });
 })();

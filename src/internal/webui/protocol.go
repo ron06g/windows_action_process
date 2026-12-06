@@ -59,6 +59,11 @@ type event struct {
 // ErrUnknownMethod signale une requete qu'aucun gestionnaire ne traite.
 var ErrUnknownMethod = errors.New("methode inconnue")
 
+// MethodModified est traitee par webui lui-meme : la page y signale (donnee
+// booleenne) qu'elle contient des modifications non enregistrees, ce qui
+// declenche une confirmation si l'utilisateur ferme la fenetre.
+const MethodModified = "webui.modifie"
+
 // ParseRequest decode un message recu d'une page.
 func ParseRequest(raw string) (Request, error) {
 	var r Request

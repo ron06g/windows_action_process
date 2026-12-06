@@ -62,7 +62,8 @@ degradaient l'empreinte d'environ 1,5 Mo au lieu de l'ameliorer.
 L'executable se lance en arriere-plan : **son icone apparait dans la zone de
 notification**, a cote de l'horloge.
 
-* **Clic gauche** sur l'icone : ouvre la fenetre principale.
+* **Clic gauche** sur l'icone : ouvre la fenetre principale (reglable dans les
+  options : fenetre principale, options, ou rien).
 * **Clic droit** : menu complet.
 
 | Entree de menu | Role |
@@ -71,7 +72,7 @@ notification**, a cote de l'horloge.
 | Ajouter un suivi... | Formulaire de creation d'une regle |
 | Surveillance active | Suspend ou reprend la surveillance globale |
 | Notifications | Active ou coupe les bulles d'information |
-| Options... | Page d'options : demarrage automatique et mode de detection |
+| Options... | Page d'options par onglets (voir ci-dessous) |
 | Recharger la configuration | Relit `config.json` apres une modification manuelle |
 | Editer config.json... | Ouvre le fichier dans l'editeur par defaut |
 | Ouvrir le journal... | Ouvre `ProcWatch.log` |
@@ -104,15 +105,35 @@ absent* (defaut), *si le processus est en cours*, ou *a chaque demarrage*.
 ### La page d'options
 
 Ouverte par le bouton **Options...** de la fenetre principale ou l'entree du
-menu de l'icone, elle regroupe deux reglages.
+menu de l'icone (ou par le clic gauche, si on l'a choisi), c'est une fenetre
+web (WebView2, voir section 5) organisee en onglets, eux-memes regroupes par
+categories :
+
+| Onglet | Reglages |
+|--------|----------|
+| General | Demarrage automatique ; clic gauche sur l'icone ; notifications |
+| Surveillance | Mode de detection et intervalle ; delai d'initialisation ; declenchement si le processus est deja la ; console des scripts masquee |
+| Avance | Niveau du journal ; duree maximale d'un script ; emplacements (configuration, journal, cache) ; version du moteur web |
+
+Une pastille signale l'onglet qui contient des modifications ; **Enregistrer**
+(ou Ctrl+S) n'envoie que les reglages modifies, **Annuler les modifications**
+revient aux valeurs enregistrees. Fermer la fenetre avec des modifications en
+cours demande confirmation. Si la configuration change ailleurs pendant ce
+temps (fenetre principale, rechargement du fichier), les reglages non
+touches suivent ; ceux en cours de saisie sont conserves. L'en-tete affiche
+l'etat de la surveillance en direct.
 
 **Demarrage automatique** - trois choix exclusifs :
 
 | Choix | Realisation |
 |-------|-------------|
-| Ne pas lancer automatiquement | Aucune inscription |
-| Au demarrage de ma session | Cle `HKCU\...\Run`, aucune elevation |
-| Pour tous les utilisateurs | Cle `HKLM\...\Run` : ProcWatch demarre a l'ouverture de session de chaque compte. L'ecriture exige des droits d'administrateur : si necessaire, une invite UAC s'affiche et un assistant eleve ecrit la cle |
+| A l'ouverture de ma session | Cle `HKCU\...\Run`, aucune elevation |
+| A l'ouverture de toutes les sessions | Cle `HKLM\...\Run` : ProcWatch demarre a l'ouverture de session de chaque compte. L'ecriture exige des droits d'administrateur : si necessaire, une invite UAC s'affiche et un assistant eleve ecrit la cle. La cle de session n'est retiree qu'une fois celle du poste ecrite : un refus de l'invite ne laisse pas ProcWatch sans demarrage automatique |
+| Jamais | Aucune inscription |
+
+La page signale une inscription qui ne lance pas l'executable courant (copie
+deplacee) ou une double inscription (session et poste), et propose de
+**Reinscrire**.
 
 Un service Windows a ete ecarte deliberement : un service vit dans la session
 0, sans acces au bureau, ce qui interdirait l'icone de notification et
@@ -225,6 +246,7 @@ avec un message qui le dit.
 | `hide_script_windows` | `true` | Masque la console des scripts `.bat` / `.ps1` |
 | `script_timeout_seconds` | `0` | Duree maximale d'un script (0 = illimitee) |
 | `log_level` | `"info"` | `debug`, `info`, `warn` ou `error` |
+| `tray_left_click` | `"main_window"` | Clic gauche sur l'icone : `main_window`, `options` ou `none` |
 
 ### Options d'une regle
 
@@ -383,8 +405,11 @@ _compilation.bat /res
 Les prochaines fenetres (page d'options refaite, IdeaList, visionneuses
 Markdown, JSON, texte et NFO) seront des pages HTML affichees par WebView2, le
 moteur web integre a Windows. Plan : `plan_nouvelles_fonctionnalites.md`.
-Le socle est en place (paquet `webui`) ; il n'est visible qu'avec l'option
-`-webdebug`, qui ajoute au menu de l'icone une fenetre de diagnostic.
+Le socle est en place (paquet `webui`) et sert deja la page d'options.
+L'option `-webdebug` ajoute au menu de l'icone une fenetre de diagnostic et
+active les outils de developpement. Sans le runtime WebView2 (integre a
+Windows 11, generalement deja present sur Windows 10), la page d'options
+indique ou le telecharger ; la surveillance n'en depend pas.
 
 * Le moteur n'est charge qu'a l'ouverture d'une fenetre et libere a la
   fermeture de la derniere : au repos, aucun de ses processus ne tourne.

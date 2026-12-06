@@ -159,6 +159,32 @@ func TestNormalizeDetectionMode(t *testing.T) {
 	}
 }
 
+func TestNormalizeTrayLeftClick(t *testing.T) {
+	cfg := Default()
+
+	// La cle absente reste absente du fichier et vaut la fenetre principale.
+	if cfg.Normalize(); cfg.TrayLeftClick != "" {
+		t.Fatalf("action vide modifiee : %q", cfg.TrayLeftClick)
+	}
+	if got := cfg.TrayLeftClick.Normalized(); got != TrayMainWindow {
+		t.Fatalf("action par defaut = %q, attendu %q", got, TrayMainWindow)
+	}
+
+	cfg.TrayLeftClick = " Options "
+	cfg.Normalize()
+	if cfg.TrayLeftClick != TrayOptions {
+		t.Fatalf("action non normalisee : %q", cfg.TrayLeftClick)
+	}
+
+	cfg.TrayLeftClick = "double"
+	if fixes := cfg.Normalize(); len(fixes) == 0 {
+		t.Fatal("une action inconnue doit etre signalee")
+	}
+	if cfg.TrayLeftClick != "" || cfg.TrayLeftClick.Normalized() != TrayMainWindow {
+		t.Fatalf("action inconnue non corrigee : %q", cfg.TrayLeftClick)
+	}
+}
+
 func TestValidate(t *testing.T) {
 	cases := []struct {
 		name    string

@@ -41,6 +41,15 @@ diagnostic (`-webdebug`), auto-test (`-webselftest N`) et outil de mesure
   avant la phase 1.
 - Vues en mode InPrivate : aucun profil, rien de persistant dans le dossier
   de donnees ; l'etat des pages vit cote Go.
+- Limite reseau acceptee par l'utilisateur le 2026-12-06.
+
+**Phase 1 terminee (2026-12-06).** Page d'options en fenetre web, ancien
+dialogue `walk` supprime. Decisions : pas de double-clic sur l'icone (un
+seul reglage `tray_left_click`, cle plate dans le style des cles
+existantes) ; libelles des pages accentues. Onglets Outils (Raccourcis,
+Visionneuses, IdeaList) ajoutes avec leur phase. Verifie : tests de
+`options` et `config`, logique de la page au navigateur integre (faux pont),
+enregistrement reel et capture de la fenetre dans ProcWatch.
 - Effet de bord corrige : `webviewloader` modifie l'environnement du
   processus ; `executor.scriptEnv` le retire de celui des scripts.
 
@@ -113,7 +122,7 @@ complete les valeurs absentes.
 
 ```json
 {
-  "tray": { "left_click": "main_window" },
+  "tray_left_click": "main_window",
   "viewers": {
     "line_numbers": true,
     "word_wrap": false,
@@ -424,14 +433,10 @@ caracteres de dessin (Cascadia Mono) ; copie en texte Unicode.
 4. **Associations** : le choix par defaut reste a l'utilisateur (voir 4.5).
 5. **Taille de l'executable** : WebView2 + goldmark + `x/text` ; a mesurer en
    phase 0 et en phase 4.
-6. **Double-clic sur l'icone** (present dans la maquette General) : l'icone de
-   `walk` ne transmet que l'appui et le relachement des boutons gauche et
-   droit. Distinguer un double-clic obligerait a retarder chaque simple clic
-   (duree du double-clic Windows, ~0,5 s). Proposition : un seul reglage
-   "Clic gauche", la fenetre principale restant accessible par le menu.
-7. **Accents** : `CLAUDE.md` impose des libelles sans accents ; les maquettes
-   en portent, comme l'application NFC. A trancher avant la phase 1 (les
-   pages HTML n'ont pas la contrainte des fichiers `.bat`).
+6. **Double-clic sur l'icone** : tranche, pas de double-clic (il obligerait
+   a retarder chaque simple clic). Un seul reglage "Clic gauche".
+7. **Accents** : tranche, libelles des pages web accentues (voir
+   `CLAUDE.md`, Conventions).
 
 ---
 

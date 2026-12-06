@@ -1,0 +1,251 @@
+// Package options fait le lien entre la page d'options et la configuration :
+// valeurs presentees a la page, modifications rapportees par elle.
+//
+// Il est portable et se teste sans Windows. L'affichage (webui) et le
+// demarrage automatique (registre) restent dans ui ; ce paquet ne fait que
+// traduire et valider.
+//
+// Les messages d'erreur sont des libelles d'interface, affiches tels quels
+// dans la page : ils sont accentues.
+package options
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"procwatch/internal/config"
+)
+
+// Autostart est le mode de demarrage automatique choisi dans la page.
+type Autostart string
+
+const (
+	// AutostartUser : a l'ouverture de la session de l'utilisateur courant.
+	AutostartUser Autostart = "session"
+	// AutostartMachine : a l'ouverture de toutes les sessions du poste.
+	AutostartMachine Autostart = "machine"
+	// AutostartNone : lancement a la main seulement.
+	AutostartNone Autostart = "aucun"
+)
+
+// Valid indique un mode connu.
+func (a Autostart) Valid() bool {
+	return a == AutostartUser || a == AutostartMachine || a == AutostartNone
+}
+
+// AutostartFrom deduit le mode des inscriptions trouvees dans le registre.
+// L'inscription machine l'emporte : c'est elle qui lance ProcWatch pour tous.
+func AutostartFrom(userOn, machineOn bool) Autostart {
+	switch {
+	case machineOn:
+		return AutostartMachine
+	case userOn:
+		return AutostartUser
+	default:
+		return AutostartNone
+	}
+}
+
+// AutostartStatus decrit, pour la page, l'etat du demarrage automatique.
+type AutostartStatus struct {
+	// Etat vaut ok, neutre, attente, attention ou erreur.
+	Etat  string `json:"etat"`
+	Texte string `json:"texte"`
+	// Cle designe l'inscription dans le registre, pour information.
+	Cle string `json:"cle,omitempty"`
+	// Reparer propose de reinscrire ProcWatch (inscription incoherente).
+	Reparer bool `json:"reparer,omitempty"`
+}
+
+// Registered est l'etat lu dans les deux cles Run du registre.
+type Registered struct {
+	UserOn, MachineOn           bool
+	UserCommand, MachineCommand string
+}
+
+// DescribeAutostart deduit le mode inscrit et sa description. expected est
+// la commande que ProcWatch inscrirait aujourd'hui : une inscription qui en
+// differe (executable deplace, autre configuration) est signalee.
+func DescribeAutostart(r Registered, expected, name string) (Autostart, AutostartStatus) {
+	mode := AutostartFrom(r.UserOn, r.MachineOn)
+	switch {
+	case r.UserOn && r.MachineOn:
+		return mode, AutostartStatus{Etat: "attention", Reparer: true,
+			Texte: "Inscrit deux fois (session et poste) : ProcWatch serait lancé deux fois."}
+	case mode == AutostartNone:
+		return mode, AutostartStatus{Etat: "neutre", Texte: "Aucun lancement automatique"}
+	}
+
+	key, command := `HKCU\…\Run\`+name, r.UserCommand
+	if mode == AutostartMachine {
+		key, command = `HKLM\…\Run\`+name, r.MachineCommand
+	}
+	if !strings.EqualFold(strings.TrimSpace(command), strings.TrimSpace(expected)) {
+		return mode, AutostartStatus{Etat: "attention", Cle: key, Reparer: true,
+			Texte: "L'inscription ne lance pas cet exécutable : à réinscrire."}
+	}
+	return mode, AutostartStatus{Etat: "ok", Cle: key, Texte: "✓ En place sur ce poste"}
+}
+
+// AutostartPending decrit l'attente de l'invite d'elevation (UAC).
+func AutostartPending(name string) AutostartStatus {
+	return AutostartStatus{Etat: "attente", Cle: `HKLM\…\Run\` + name,
+		Texte: "En attente de l'élévation (invite Windows)…"}
+}
+
+// AutostartFailure decrit un echec d'inscription.
+func AutostartFailure(err error) AutostartStatus {
+	return AutostartStatus{Etat: "erreur", Texte: "✕ " + err.Error()}
+}
+
+// AutostartRefused decrit le refus de l'invite d'elevation.
+func AutostartRefused() AutostartStatus {
+	return AutostartStatus{Etat: "attention",
+		Texte: "Élévation refusée : le démarrage pour toutes les sessions n'a pas été modifié."}
+}
+
+// Values sont les reglages presentes a la page.
+type Values struct {
+	Demarrage           Autostart `json:"demarrage"`
+	ClicGauche          string    `json:"clicGauche"`
+	Notifications       bool      `json:"notifications"`
+	Detection           string    `json:"detection"`
+	Intervalle          float64   `json:"intervalle"`
+	DelaiInit           int       `json:"delaiInit"`
+	DeclencherSiPresent bool      `json:"declencherSiPresent"`
+	MasquerConsoles     bool      `json:"masquerConsoles"`
+	DureeMaxScript      int       `json:"dureeMaxScript"`
+	NiveauJournal       string    `json:"niveauJournal"`
+}
+
+// FromConfig construit les valeurs presentees a partir de la configuration
+// et du mode de demarrage automatique inscrit.
+func FromConfig(cfg config.Config, autostart Autostart) Values {
+	return Values{
+		Demarrage:           autostart,
+		ClicGauche:          string(cfg.TrayLeftClick.Normalized()),
+		Notifications:       cfg.NotificationsEnabled,
+		Detection:           string(cfg.DetectionMode.Normalized()),
+		Intervalle:          cfg.PollIntervalSeconds,
+		DelaiInit:           cfg.InitDelaySeconds,
+		DeclencherSiPresent: cfg.FireOnInitialState,
+		MasquerConsoles:     cfg.HideScriptWindows,
+		DureeMaxScript:      cfg.ScriptTimeoutSeconds,
+		NiveauJournal:       logLevel(cfg.LogLevel),
+	}
+}
+
+// logLevel ramene l'alias "warning", admis dans le fichier, a "warn".
+func logLevel(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "warning" {
+		return "warn"
+	}
+	if s == "" {
+		return "info"
+	}
+	return s
+}
+
+// Patch porte les seuls reglages modifies dans la page ; un champ absent
+// (nil) est inchange.
+type Patch struct {
+	Demarrage           *Autostart `json:"demarrage,omitempty"`
+	ClicGauche          *string    `json:"clicGauche,omitempty"`
+	Notifications       *bool      `json:"notifications,omitempty"`
+	Detection           *string    `json:"detection,omitempty"`
+	Intervalle          *float64   `json:"intervalle,omitempty"`
+	DelaiInit           *int       `json:"delaiInit,omitempty"`
+	DeclencherSiPresent *bool      `json:"declencherSiPresent,omitempty"`
+	MasquerConsoles     *bool      `json:"masquerConsoles,omitempty"`
+	DureeMaxScript      *int       `json:"dureeMaxScript,omitempty"`
+	NiveauJournal       *string    `json:"niveauJournal,omitempty"`
+}
+
+// TouchesConfig indique si le patch modifie la configuration. Le demarrage
+// automatique, qui vit dans le registre, n'en fait pas partie.
+func (p Patch) TouchesConfig() bool {
+	return p.ClicGauche != nil || p.Notifications != nil || p.Detection != nil ||
+		p.Intervalle != nil || p.DelaiInit != nil || p.DeclencherSiPresent != nil ||
+		p.MasquerConsoles != nil || p.DureeMaxScript != nil || p.NiveauJournal != nil
+}
+
+// ValidateAutostart verifie le mode de demarrage demande, s'il y en a un.
+func (p Patch) ValidateAutostart() error {
+	if p.Demarrage != nil && !p.Demarrage.Valid() {
+		return fmt.Errorf("mode de démarrage automatique inconnu : « %s »", *p.Demarrage)
+	}
+	return nil
+}
+
+// Apply valide le patch puis l'applique a la configuration. Rien n'est
+// modifie si une seule valeur est invalide : la page affiche l'erreur et
+// l'utilisateur corrige.
+func (p Patch) Apply(cfg *config.Config) error {
+	next := cfg.Clone()
+
+	if p.ClicGauche != nil {
+		a := config.TrayAction(*p.ClicGauche)
+		if a.Normalized() != a {
+			return fmt.Errorf("action de clic inconnue : « %s »", *p.ClicGauche)
+		}
+		next.TrayLeftClick = a
+	}
+	if p.Notifications != nil {
+		next.NotificationsEnabled = *p.Notifications
+	}
+	if p.Detection != nil {
+		m := config.DetectionMode(*p.Detection)
+		if m != config.DetectPolling && m != config.DetectEvents {
+			return fmt.Errorf("mode de détection inconnu : « %s »", *p.Detection)
+		}
+		next.DetectionMode = m
+	}
+	if p.Intervalle != nil {
+		v := *p.Intervalle
+		if v < config.MinPollIntervalSeconds || v > config.MaxPollIntervalSeconds {
+			return fmt.Errorf("l'intervalle de scrutation doit être compris entre %s et %s secondes",
+				frenchNumber(config.MinPollIntervalSeconds), frenchNumber(config.MaxPollIntervalSeconds))
+		}
+		next.PollIntervalSeconds = v
+	}
+	if p.DelaiInit != nil {
+		v := *p.DelaiInit
+		if v < config.MinInitDelaySeconds || v > config.MaxInitDelaySeconds {
+			return fmt.Errorf("le délai d'initialisation doit être compris entre %d et %d secondes",
+				config.MinInitDelaySeconds, config.MaxInitDelaySeconds)
+		}
+		next.InitDelaySeconds = v
+	}
+	if p.DeclencherSiPresent != nil {
+		next.FireOnInitialState = *p.DeclencherSiPresent
+	}
+	if p.MasquerConsoles != nil {
+		next.HideScriptWindows = *p.MasquerConsoles
+	}
+	if p.DureeMaxScript != nil {
+		v := *p.DureeMaxScript
+		if v < 0 || v > config.MaxScriptTimeoutSeconds {
+			return fmt.Errorf("la durée maximale d'un script doit être comprise entre 0 (illimitée) et %d secondes",
+				config.MaxScriptTimeoutSeconds)
+		}
+		next.ScriptTimeoutSeconds = v
+	}
+	if p.NiveauJournal != nil {
+		switch v := *p.NiveauJournal; v {
+		case "debug", "info", "warn", "error":
+			next.LogLevel = v
+		default:
+			return fmt.Errorf("niveau de journal inconnu : « %s »", v)
+		}
+	}
+
+	*cfg = next
+	return nil
+}
+
+// frenchNumber ecrit un nombre avec la virgule decimale.
+func frenchNumber(v float64) string {
+	return strings.Replace(strconv.FormatFloat(v, 'f', -1, 64), ".", ",", 1)
+}

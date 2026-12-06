@@ -58,8 +58,35 @@ type Config struct {
 	ScriptTimeoutSeconds int `json:"script_timeout_seconds"`
 	// LogLevel vaut debug, info, warn ou error.
 	LogLevel string `json:"log_level"`
+	// TrayLeftClick choisit l'action du clic gauche sur l'icone de
+	// notification. Vide vaut "main_window", le comportement historique.
+	TrayLeftClick TrayAction `json:"tray_left_click,omitempty"`
 	// Watchers est la liste des regles de surveillance.
 	Watchers []Watcher `json:"watchers"`
+}
+
+// TrayAction est l'action declenchee par un clic sur l'icone de notification.
+type TrayAction string
+
+const (
+	// TrayMainWindow ouvre la fenetre principale (regles).
+	TrayMainWindow TrayAction = "main_window"
+	// TrayOptions ouvre la page d'options.
+	TrayOptions TrayAction = "options"
+	// TrayNone ne fait rien : seul le clic droit (menu) reste actif.
+	TrayNone TrayAction = "none"
+)
+
+// Normalized ramene une valeur libre a l'une des actions connues.
+func (t TrayAction) Normalized() TrayAction {
+	switch TrayAction(strings.ToLower(strings.TrimSpace(string(t)))) {
+	case TrayOptions:
+		return TrayOptions
+	case TrayNone:
+		return TrayNone
+	default:
+		return TrayMainWindow
+	}
 }
 
 // DetectionMode est la strategie de veille du moteur.
@@ -309,6 +336,15 @@ func (c *Config) Normalize() []string {
 	default:
 		fixes = append(fixes, fmt.Sprintf("log_level=%q inconnu, ramene a \"info\"", c.LogLevel))
 		c.LogLevel = "info"
+	}
+	switch a := TrayAction(strings.ToLower(strings.TrimSpace(string(c.TrayLeftClick)))); a {
+	case "":
+		// Cle absente : l'action historique s'applique sans l'ecrire.
+	case TrayMainWindow, TrayOptions, TrayNone:
+		c.TrayLeftClick = a
+	default:
+		fixes = append(fixes, fmt.Sprintf("tray_left_click=%q inconnu, %q applique", string(c.TrayLeftClick), string(TrayMainWindow)))
+		c.TrayLeftClick = ""
 	}
 	if c.Watchers == nil {
 		c.Watchers = []Watcher{}

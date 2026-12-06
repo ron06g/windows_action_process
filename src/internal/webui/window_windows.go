@@ -3,6 +3,7 @@
 package webui
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"runtime/debug"
@@ -58,6 +59,11 @@ type Window struct {
 	pageLoaded bool
 	readyAfter time.Duration
 	deferred   []func()
+
+	// modified : la page a signale des modifications non enregistrees.
+	// closing : fermeture demandee par le programme, sans confirmation.
+	modified bool
+	closing  bool
 }
 
 // registerHostClass inscrit la classe des fenetres hotes. Le tremplin de la
@@ -206,6 +212,9 @@ func (w *Window) handle(msg uint32, wParam, lParam uintptr) (uintptr, bool) {
 		return 0, true
 
 	case win.WM_CLOSE:
+		if !w.closing && w.modified && w.spec.UnsavedPrompt != "" && !w.Confirm(w.spec.Title, w.spec.UnsavedPrompt) {
+			return 0, true
+		}
 		win.DestroyWindow(w.hwnd)
 		return 0, true
 
@@ -470,6 +479,17 @@ func (w *Window) messageReceived(args com) {
 		return
 	}
 
+	if req.Method == MethodModified {
+		var modified bool
+		herr := json.Unmarshal(req.Data, &modified)
+		if herr == nil {
+			w.modified = modified
+		}
+		out, _ := EncodeResponse(req.ID, nil, herr)
+		w.post(out)
+		return
+	}
+
 	data, herr := w.call(req)
 	out, _ := EncodeResponse(req.ID, data, herr)
 	w.post(out)
@@ -557,12 +577,21 @@ func (w *Window) post(json string) {
 	}
 }
 
-// Close ferme la fenetre. La fermeture est differee : appelable depuis un
-// gestionnaire de page.
+// Close ferme la fenetre, sans confirmation. La fermeture est differee :
+// appelable depuis un gestionnaire de page.
 func (w *Window) Close() {
 	if w.state != stateClosed {
+		w.closing = true
 		win.PostMessage(w.hwnd, win.WM_CLOSE, 0, 0)
 	}
+}
+
+// Confirm pose une question oui/non dans une boite modale de la fenetre.
+// "Non" est le bouton par defaut.
+func (w *Window) Confirm(title, question string) bool {
+	t, _ := syscall.UTF16PtrFromString(title)
+	q, _ := syscall.UTF16PtrFromString(question)
+	return win.MessageBox(w.hwnd, q, t, win.MB_YESNO|win.MB_ICONWARNING|win.MB_DEFBUTTON2) == win.IDYES
 }
 
 // Focus ramene la fenetre au premier plan.

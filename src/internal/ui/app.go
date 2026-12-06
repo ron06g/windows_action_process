@@ -74,6 +74,12 @@ type App struct {
 	// qu'aucune n'est ouverte.
 	web *webui.Manager
 
+	// Dernier etat publie par le moteur, pour l'en-tete de la page
+	// d'options, et dernier etat effectivement pousse vers elle.
+	lastSnapshot engine.Snapshot
+	hasSnapshot  bool
+	pushedState  string
+
 	// quitting distingue une fermeture demandee par "Quitter" d'un simple clic
 	// sur la croix de la fenetre.
 	quitting bool
@@ -214,9 +220,18 @@ func (a *App) buildTray() error {
 	}
 	_ = ni.SetToolTip(appinfo.Name)
 
-	// Clic gauche : ouverture de la fenetre principale.
+	// Clic gauche : action choisie dans les options (fenetre principale par
+	// defaut). Pas de double-clic : le distinguer obligerait a retarder
+	// chaque simple clic.
 	ni.MouseDown().Attach(func(_, _ int, button walk.MouseButton) {
-		if button == walk.LeftButton {
+		if button != walk.LeftButton {
+			return
+		}
+		switch a.deps.Store.Config().TrayLeftClick.Normalized() {
+		case config.TrayOptions:
+			a.showOptions()
+		case config.TrayNone:
+		default:
 			a.showMainWindow()
 		}
 	})
@@ -270,7 +285,7 @@ func (a *App) buildTray() error {
 
 	// Le demarrage automatique se regle desormais dans la page d'options, qui
 	// distingue la session courante de la machine entiere.
-	if _, err := add("Options...", a.showOptionsDialog); err != nil {
+	if _, err := add("Options...", a.showOptions); err != nil {
 		return err
 	}
 	if _, err := add("Recharger la configuration", a.reloadConfig); err != nil {
@@ -326,10 +341,15 @@ func (a *App) OnConfigChange(cfg config.Config) {
 		if a.mw.Visible() {
 			a.refreshRules()
 		}
+		a.pushOptionsConfig(cfg)
+		a.pushLiveState()
 	})
 }
 
 func (a *App) applySnapshot(s engine.Snapshot) {
+	a.lastSnapshot, a.hasSnapshot = s, true
+	a.pushLiveState()
+
 	if a.ni != nil {
 		state := "surveillance suspendue"
 		if s.Enabled {

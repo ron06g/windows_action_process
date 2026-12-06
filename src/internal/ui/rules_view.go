@@ -173,7 +173,7 @@ func (a *App) rulesViewChildren() []Widget {
 				PushButton{Text: "Dupliquer", MinSize: Size{Width: 100}, OnClicked: func() { a.onDuplicateRule() }},
 				PushButton{Text: "Supprimer", MinSize: Size{Width: 100}, OnClicked: func() { a.onDeleteRule() }},
 				HSpacer{},
-				PushButton{Text: "Options...", MinSize: Size{Width: 100}, OnClicked: func() { a.showOptionsDialog() }},
+				PushButton{Text: "Options...", MinSize: Size{Width: 100}, OnClicked: func() { a.showOptions() }},
 				PushButton{Text: "Fermer", MinSize: Size{Width: 100}, OnClicked: func() { a.hideMainWindow() }},
 			},
 		},

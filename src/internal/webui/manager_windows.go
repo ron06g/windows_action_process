@@ -73,6 +73,10 @@ type WindowSpec struct {
 	// NoActivate affiche la fenetre sans lui donner le focus (mesures
 	// automatiques, qui ne doivent pas deranger l'utilisateur).
 	NoActivate bool
+	// UnsavedPrompt est la question posee quand l'utilisateur ferme la
+	// fenetre alors que la page a signale des modifications non enregistrees
+	// (MethodModified). Vide : aucune confirmation.
+	UnsavedPrompt string
 	// Page est le chemin de la page dans les ressources embarquees.
 	Page     string
 	Handler  Handler

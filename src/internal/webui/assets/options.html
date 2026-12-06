@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Options — ProcWatch</title>
+<link rel="stylesheet" href="commun.css">
+<script src="bridge.js"></script>
+<script src="options.js" defer></script>
+</head>
+<body>
+<div class="appli">
+  <header class="entete">
+    <div class="marque">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs><linearGradient id="pw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2962af"/><stop offset="1" stop-color="#122a54"/></linearGradient></defs>
+        <rect width="32" height="32" rx="8" fill="url(#pw)"/>
+        <circle cx="14" cy="14" r="6.5" fill="none" stroke="#fff" stroke-width="2.6"/>
+        <path d="M19 19l6 6" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="25.5" cy="7" r="3.4" fill="#40d67a" stroke="#122a54" stroke-width="1.2"/>
+      </svg>
+      <div>
+        <h1>ProcWatch</h1>
+        <div class="sous-titre" id="version">Options</div>
+      </div>
+    </div>
+    <div class="pastille" id="etat"><span class="point"></span><span id="etat-texte">…</span></div>
+  </header>
+
+  <nav class="onglets" role="tablist" aria-label="Catégories d'options">
+    <button type="button" role="tab" id="onglet-general" aria-controls="general" aria-selected="true" data-onglet="general">Général<span class="marque-modif" aria-hidden="true"></span></button>
+    <button type="button" role="tab" id="onglet-surveillance" aria-controls="surveillance" aria-selected="false" tabindex="-1" data-onglet="surveillance">Surveillance<span class="marque-modif" aria-hidden="true"></span></button>
+    <span class="separateur" aria-hidden="true"></span>
+    <button type="button" role="tab" id="onglet-avance" aria-controls="avance" aria-selected="false" tabindex="-1" data-onglet="avance">Avancé<span class="marque-modif" aria-hidden="true"></span></button>
+  </nav>
+
+  <main>
+    <section role="tabpanel" id="general" aria-labelledby="onglet-general">
+      <h2>Démarrage automatique</h2>
+      <div class="groupe" role="radiogroup" aria-label="Démarrage automatique">
+        <label class="option">
+          <input type="radio" name="demarrage" value="session">
+          <span class="textes"><span class="titre">À l'ouverture de ma session</span><span class="aide">Pour le compte ouvert en ce moment sur ce poste. Aucun droit particulier.</span></span>
+        </label>
+        <label class="option">
+          <input type="radio" name="demarrage" value="machine">
+          <span class="textes"><span class="titre">À l'ouverture de toutes les sessions</span><span class="aide">Pour chaque personne qui ouvre une session sur ce poste. Droits administrateur (invite UAC).</span></span>
+        </label>
+        <label class="option">
+          <input type="radio" name="demarrage" value="aucun">
+          <span class="textes"><span class="titre">Jamais</span><span class="aide">Lancement à la main seulement.</span></span>
+        </label>
+        <div class="ligne">
+          <span class="textes"><span class="indicateur neutre" id="demarrage-etat">…</span><code class="chemin" id="demarrage-cle"></code></span>
+          <button type="button" class="bouton" id="reinscrire" hidden>Réinscrire</button>
+        </div>
+      </div>
+
+      <h2>Icône de la zone de notification</h2>
+      <div class="groupe">
+        <div class="ligne">
+          <span class="textes"><label class="titre" for="clicGauche">Clic gauche sur l'icône</label><span class="aide">Le clic droit ouvre toujours le menu complet.</span></span>
+          <select id="clicGauche" data-champ="clicGauche">
+            <option value="main_window">Ouvrir la fenêtre principale</option>
+            <option value="options">Ouvrir les options</option>
+            <option value="none">Ne rien faire</option>
+          </select>
+        </div>
+        <label class="ligne">
+          <span class="textes"><span class="titre">Notifications</span><span class="aide">Bulle Windows à chaque déclenchement de script.</span></span>
+          <input type="checkbox" class="interrupteur" data-champ="notifications">
+        </label>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="surveillance" aria-labelledby="onglet-surveillance" hidden>
+      <h2>Détection des processus</h2>
+      <div class="groupe" role="radiogroup" aria-label="Détection des processus">
+        <label class="option">
+          <input type="radio" name="detection" value="events">
+          <span class="textes"><span class="titre">Événements Windows<span class="badge">Recommandé</span></span><span class="aide">Le système signale chaque changement : processeur à 0 % au repos. Balayage de contrôle toutes les 30 secondes.</span></span>
+        </label>
+        <label class="option">
+          <input type="radio" name="detection" value="polling">
+          <span class="textes"><span class="titre">Scrutation périodique</span><span class="aide">La liste des processus est relue à intervalle fixe. Comportement historique.</span></span>
+        </label>
+        <div class="ligne sous" id="ligne-intervalle">
+          <label for="intervalle">Intervalle</label>
+          <span class="aide">0,5 s</span>
+          <input type="range" id="intervalle" min="1" max="10" step="1">
+          <span class="aide">5 s</span>
+          <span class="valeur" id="intervalle-valeur" style="min-width: 64px">–</span>
+        </div>
+      </div>
+
+      <h2>Démarrage et scripts</h2>
+      <div class="groupe">
+        <div class="ligne">
+          <span class="textes"><label class="titre" for="delaiInit">Délai d'initialisation</label><span class="aide">Délai de grâce avant d'évaluer le script d'initialisation de chaque règle.</span></span>
+          <span class="champ-unite"><input type="number" id="delaiInit" data-champ="delaiInit" min="0" max="3600" step="1">secondes</span>
+        </div>
+        <label class="ligne">
+          <span class="textes"><span class="titre">Déclencher si le processus est déjà là</span><span class="aide">Au démarrage de ProcWatch, lance le script d'apparition pour les processus déjà présents.</span></span>
+          <input type="checkbox" class="interrupteur" data-champ="declencherSiPresent">
+        </label>
+        <label class="ligne">
+          <span class="textes"><span class="titre">Masquer la console des scripts</span><span class="aide">Pour les scripts .bat, .cmd et .ps1.</span></span>
+          <input type="checkbox" class="interrupteur" data-champ="masquerConsoles">
+        </label>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="avance" aria-labelledby="onglet-avance" hidden>
+      <h2>Journal et scripts</h2>
+      <div class="groupe">
+        <div class="ligne">
+          <span class="textes"><label class="titre" for="niveauJournal">Niveau du journal</label><span class="aide">« Débogage » détaille chaque cycle de surveillance : à réserver au diagnostic.</span></span>
+          <select id="niveauJournal" data-champ="niveauJournal">
+            <option value="debug">Débogage</option>
+            <option value="info">Information</option>
+            <option value="warn">Avertissements</option>
+            <option value="error">Erreurs seulement</option>
+          </select>
+        </div>
+        <div class="ligne">
+          <span class="textes"><label class="titre" for="dureeMaxScript">Durée maximale d'un script</label><span class="aide">Au-delà, le script est arrêté. 0 : aucune limite.</span></span>
+          <span class="champ-unite"><input type="number" id="dureeMaxScript" data-champ="dureeMaxScript" min="0" max="86400" step="1">secondes</span>
+        </div>
+      </div>
+
+      <h2>Emplacements</h2>
+      <div class="groupe">
+        <div class="ligne">
+          <span class="textes"><span class="titre">Configuration</span><code class="chemin copiable" id="chemin-configuration"></code></span>
+          <button type="button" class="bouton" data-ouvrir="configuration">Ouvrir</button>
+        </div>
+        <div class="ligne">
+          <span class="textes"><span class="titre">Journal</span><code class="chemin copiable" id="chemin-journal"></code></span>
+          <button type="button" class="bouton" data-ouvrir="journal">Ouvrir</button>
+        </div>
+        <div class="ligne">
+          <span class="textes"><span class="titre">Cache des fenêtres</span><code class="chemin copiable" id="chemin-cache"></code></span>
+          <button type="button" class="bouton" data-ouvrir="cache">Ouvrir</button>
+        </div>
+      </div>
+
+      <h2>Moteur des fenêtres</h2>
+      <div class="groupe">
+        <div class="ligne">
+          <span class="textes"><span class="titre">Runtime WebView2</span><span class="aide">Fourni et mis à jour par Windows. Coupé du réseau par ProcWatch.</span></span>
+          <span class="valeur" id="runtime">–</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pied">
+    <span class="message" id="message" role="status">Chargement…</span>
+    <button type="button" class="bouton" id="annuler" disabled>Annuler les modifications</button>
+    <button type="button" class="bouton principal" id="enregistrer" disabled>Enregistrer</button>
+  </footer>
+</div>
+</body>
+</html>

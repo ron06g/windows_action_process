@@ -122,6 +122,28 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
 - Liaisons COM maison et minimales (`com_windows.go`), gestionnaires
   d'evenements via `combridge` (pont COM de go-webview2), chargeur
   `webviewloader` (sans DLL). Voir les pieges ci-dessous.
+- Modifications non enregistrees : la page appelle `pw.modifie(bool)`
+  (methode reservee `webui.modifie`) ; si `WindowSpec.UnsavedPrompt` est
+  renseigne, fermer la fenetre demande confirmation. `Window.Close` (fermeture
+  decidee par le programme) passe outre.
+
+### Page d'options
+
+- `internal/options` (portable, teste) traduit entre la page et la
+  configuration : `FromConfig` pour l'affichage, `Patch` pour l'enregistrement
+  (seuls les reglages modifies, valides en bloc : une valeur invalide et rien
+  n'est ecrit), `DescribeAutostart` pour l'etat du demarrage automatique.
+- `ui/options_web.go` : methodes `options.lire`, `options.enregistrer`,
+  `options.reinscrire`, `options.ouvrir` ; evenements `options.etat` (en-tete,
+  pousse a chaque instantane du moteur s'il change), `options.configuration`
+  (configuration modifiee ailleurs), `options.demarrage` (resultat d'une
+  elevation UAC). `ui/autostart.go` ecrit le registre.
+- Configuration modifiee ailleurs pendant une saisie : un reglage non touche
+  suit la nouvelle valeur, un reglage en cours de saisie est conserve. Sans
+  cette distinction, enregistrer annulerait en silence le changement venu
+  d'ailleurs.
+- Les onglets Raccourcis, Visionneuses et IdeaList n'apparaissent qu'avec
+  leur phase (groupe "Outils" entre deux separateurs).
 
 ### Machine a etats d'une regle
 
@@ -156,7 +178,7 @@ Ne pas casser cet ordre en ajoutant un critere couteux avant les autres.
 `engine` (boucle), `procevents` (souscription WMI + hooks WinEvent du mode
 evenements), `executor` (analyse et lancement des commandes), `webui`
 (fenetres HTML WebView2 : hote Win32, liaisons COM, pont de messages,
-ressources embarquees), `logging`,
+ressources embarquees), `options` (modele de la page d'options), `logging`,
 `autostart` (cles Run session et machine ; un vrai service Windows est ecarte
 delibere : session 0 = pas de systray ni de scripts dans la session
 utilisateur), `platform` (instance unique, ShellExecute, RunElevated),
@@ -165,9 +187,9 @@ ou une CLI = ecrire un nouveau `cmd/`, sans toucher au reste. Le drapeau
 `-autostart-machine` est le mode assistant relance en eleve (UAC) par la page
 d'options pour ecrire la cle Run de la machine.
 
-`config`, `proc`, `engine`, `executor/command.go` et `webui/protocol.go`
-(protocole de messages, regles d'acces aux ressources) se compilent et se
-testent partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go`
+`config`, `proc`, `engine`, `options`, `executor/command.go` et
+`webui/protocol.go` (protocole de messages, regles d'acces aux ressources) se
+compilent et se testent partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go`
 sont sous `//go:build windows`.
 
 ## Pieges (tous rencontres, tous couteux)
@@ -307,6 +329,13 @@ Pieges du harnais de test, pas du code :
   `[NullString]::Value` : `$null` devient une chaine vide (`FindWindow`
   echoue alors sans erreur).
 
+La logique d'une page web se teste sans ProcWatch, dans le navigateur
+integre : un petit serveur local sert `internal/webui/assets` et fait
+preceder `bridge.js` d'un faux `window.chrome.webview` qui repond comme
+ProcWatch et consigne les messages envoyes. On clique, on lit l'etat par
+JavaScript, on simule les evenements pousses par Go. L'integration reelle se
+verifie ensuite par une capture de la vraie fenetre.
+
 Pour les fenetres web : `-webdebug` ajoute au menu de l'icone l'entree
 "Diagnostic WebView2..." (et active les outils de developpement) ;
 `-webselftest N` ouvre et ferme N fois la fenetre de diagnostic sans prendre
@@ -315,9 +344,15 @@ est `ProcWatchWebHost`.
 
 ## Conventions
 
-Commentaires, documentation, messages de commit et libelles d'interface sont en
-**francais sans accents** (contrainte d'origine des fichiers `.bat`, appliquee
-uniformement depuis). Les commentaires expliquent *pourquoi*, pas *quoi*.
+Commentaires, documentation, messages de commit, journal et libelles des
+fenetres `walk` sont en **francais sans accents** (contrainte d'origine des
+fichiers `.bat`, appliquee uniformement depuis). Les commentaires expliquent
+*pourquoi*, pas *quoi*.
+
+Exception decidee le 2026-12-06 : les **libelles des pages web** (fichiers
+`assets/*.html`, `*.js`) et les messages que Go leur envoie pour affichage
+(erreurs de validation de `options`, etats du demarrage automatique) sont en
+**francais accentue**.
 
 Les messages de commit sont structures : titre court, puis sections thematiques
 decrivant l'intention et, le cas echeant, ce qui a ete verifie.
