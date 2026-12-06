@@ -443,6 +443,19 @@ fermetures passent par `WindowSpec.UnsavedPrompt`.
 **Ecrire les caracteres invisibles par leur code** (`0xFEFF`) dans le source
 Go, jamais litteralement : une BOM au milieu d'un fichier ne compile pas.
 
+**Microsoft Defender peut classer un binaire de ProcWatch comme
+`Trojan:Win32/Bearfoos.A!ml`** (apprentissage automatique, en ligne, au
+lancement ; constate sur un binaire lance depuis `%TEMP%` par l'outil de
+mesure). Il met alors l'executable en quarantaine et supprime la cle Run
+qui le lance. Le meme binaire passe l'analyse sans lancement
+(`MpCmdRun -Scan -ScanType 3 -File ... -DisableRemediation`). Consequences :
+ne pas compiler par `_compilation.bat` (qui remplace `build\ProcWatch.exe`,
+souvent l'executable de travail de l'utilisateur) puis lancer des essais
+sans l'accord de l'utilisateur ; ne jamais contourner la detection
+(exclusion, restauration, maquillage du code) : remedes a l'utilisateur
+(signalement du faux positif, autorisation dans Securite Windows,
+signature).
+
 **Pour attribuer un processus ou une connexion au moteur, ne pas se fier a
 l'identifiant du parent.** Windows ne le met pas a jour quand le parent meurt ;
 les nombreux processus ephemeres du moteur reutilisent des identifiants, et
@@ -505,8 +518,10 @@ fichiers `.bat`, appliquee uniformement depuis). Les commentaires expliquent
 
 Exception decidee le 2026-12-06 : les **libelles des pages web** (fichiers
 `assets/*.html`, `*.js`) et les messages que Go leur envoie pour affichage
-(erreurs de validation de `options`, etats du demarrage automatique) sont en
-**francais accentue**.
+(erreurs de validation de `options`, `hotkeys`, `viewer`, `textview`,
+`jsonview` ; etats du demarrage automatique) sont en **francais accentue**.
+Une bulle de notification ou une boite de message qui relaie l'un de ces
+messages l'est aussi : une seule source par message.
 
 Les messages de commit sont structures : titre court, puis sections thematiques
 decrivant l'intention et, le cas echeant, ce qui a ete verifie.

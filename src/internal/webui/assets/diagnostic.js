@@ -40,9 +40,9 @@ async function mesurer() {
 async function testerReseau() {
   try {
     await fetch("https://www.microsoft.com/", { mode: "no-cors" });
-    afficher("reseau", "Non bloquee", "erreur");
+    afficher("reseau", "Non bloquée", "erreur");
   } catch {
-    afficher("reseau", "Bloquee", "ok");
+    afficher("reseau", "Bloquée", "ok");
   }
 }
 

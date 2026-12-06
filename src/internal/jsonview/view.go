@@ -132,7 +132,7 @@ func SortKeys(n *Node) *Node {
 // hintKeys sont les cles dont la valeur resume un objet replie.
 var hintKeys = []string{"name", "nom", "title", "titre", "label", "libelle", "id"}
 
-// Summary resume un objet ou un tableau : « 9 clés · « Sauvegarde » ».
+// Summary resume un objet ou un tableau, par exemple « 9 cles » suivi de la valeur de sa cle "name".
 func Summary(n *Node) string {
 	switch n.Kind {
 	case Object:

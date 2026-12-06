@@ -126,6 +126,26 @@ argument, transmission a l'instance en cours (42 ms), image locale,
 rechargement apres modification sur le disque. Executable : 9,25 Mo
 (+0,84 Mo). Non verifie dans le vrai registre : « Definir par defaut... ».
 
+**Phase 5 terminee (2026-12-06), sauf les mesures.** Cases des listes de
+taches cochables dans l'apercu Markdown (vue divisee : annulable par
+Ctrl+Z ; apercu ; figees en lecture) ; page de diagnostic alignee sur la
+convention d'accents des pages ; outil de mesure corrige (message d'erreur
+final) ; compilation complete par `_compilation.bat` verifiee (tests
+compris, 9,25 Mo). Documentation mise a jour (README, CLAUDE.md).
+**Mesures non refaites** : Microsoft Defender a classe le binaire compile
+comme `Trojan:Win32/Bearfoos.A!ml` (faux positif d'apprentissage
+automatique, au lancement depuis le dossier temporaire), l'a mis en
+quarantaine avec `build\ProcWatch.exe` et a supprime la cle Run de
+l'utilisateur. Le meme binaire analyse sans lancement ne declenche rien. A
+reprendre une fois le faux positif traite par l'utilisateur (signalement a
+Microsoft, autorisation dans Securite Windows). Les six cycles mesures
+avant l'arret (ouverture 270 a 300 ms, tas Go 3,6 a 4,1 Mo) sont conformes
+a la phase 0.
+
+Toutes les fonctionnalites du plan sont en place. Restent a l'utilisateur :
+la saisie par raccourci au vrai clavier (navigateur, Word), « Definir par
+defaut... » dans le vrai registre, et le faux positif de Defender.
+
 ---
 
 ## 1. Decisions prises

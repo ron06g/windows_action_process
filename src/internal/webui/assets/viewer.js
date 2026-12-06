@@ -450,6 +450,7 @@ async function rendreMarkdown() {
   if (article) {
     const haut = $("#apercu").scrollTop;
     article.innerHTML = r.html;
+    activerCases(article);
     for (const img of article.querySelectorAll("img[data-distante], img[data-introuvable]")) {
       const distante = img.dataset.distante;
       const s = el("span", "image-bloquee", (distante ? "Image distante non chargée" : "Image introuvable") + (img.alt ? " : " + img.alt : ""));
@@ -479,6 +480,43 @@ async function rendreMarkdown() {
   if (rechercheOuverte) relancerRecherche();
   synchroniser();
   majStatut();
+}
+
+// Cases des listes de taches : cochables en edition (vue divisee, apercu),
+// ou l'enregistrement est a portee de main ; en lecture, elles restent
+// figees. Cocher modifie la ligne source, que l'element de liste designe
+// (data-line).
+function activerCases(article) {
+  if (modeMd !== "divise" && modeMd !== "apercu") return;
+  for (const cb of article.querySelectorAll('li[data-line] input[type="checkbox"]')) {
+    cb.disabled = false;
+    cb.title = "Cocher ou décocher (modification à enregistrer)";
+    cb.addEventListener("change", () => basculerTache(Number(cb.closest("li[data-line]").dataset.line), cb.checked));
+  }
+}
+
+const MARQUE_TACHE = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;
+
+function basculerTache(ligne, coche) {
+  const i = ligne - 1;
+  if (zone) {
+    // Par la zone de saisie : la modification s'annule par Ctrl+Z.
+    const m = MARQUE_TACHE.exec(zone.lignes[i] || "");
+    if (!m) return;
+    const p = zone.debuts[i] + m[1].length;
+    const haut = $("#apercu").scrollTop;
+    zone.saisie.setSelectionRange(p, p + 1);
+    zone.inserer(coche ? "x" : " ");
+    $("#apercu").scrollTop = haut;
+    return;
+  }
+  const lignes = source.split("\n");
+  const m = MARQUE_TACHE.exec(lignes[i] || "");
+  if (!m) return;
+  lignes[i] = m[1] + (coche ? "x" : " ") + m[3] + lignes[i].slice(m[0].length);
+  source = lignes.join("\n");
+  majModif();
+  rendreMarkdown();
 }
 
 function majSommaireActif() {

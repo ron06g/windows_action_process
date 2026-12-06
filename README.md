@@ -46,10 +46,13 @@ Sur Windows 11, binaire `1.0.0`, configuration vide, apres stabilisation :
 
 | Mesure | Valeur |
 |--------|--------|
-| Executable | 7,1 Mo |
+| Executable | 7,1 Mo (9,25 Mo depuis les fenetres web) |
 | Memoire privee | ~15,0 Mo |
 | Working set | ~18,5 Mo |
 | Processeur au repos | < 0,5 % (cycle de 2 s) |
+
+La memoire au repos a ete remesuree a l'arrivee des fenetres web (section
+5) : inchangee tant qu'aucune fenetre web n'a ete ouverte.
 
 Deux ajustements du ramasse-miettes (`SetGCPercent`, `FreeOSMemory` au
 demarrage) ont ete testes puis **abandonnes** : mesures a l'appui, ils
@@ -244,7 +247,7 @@ l'instance en cours, sans second processus.
 
 | Type | Extensions | Ce que fait la fenetre |
 |------|------------|------------------------|
-| Markdown | `.md`, `.markdown` | Lecture mise en forme avec sommaire ; **◫ Editer** : texte, vue divisee (l'apercu suit le texte) ou apercu, barre de mise en forme (gras, italique, titre, listes, code, lien, tableau) |
+| Markdown | `.md`, `.markdown` | Lecture mise en forme avec sommaire ; **◫ Editer** : texte, vue divisee (l'apercu suit le texte) ou apercu, barre de mise en forme (gras, italique, titre, listes, code, lien, tableau) ; en edition, les cases des listes de taches se cochent dans l'apercu |
 | JSON | `.json` | **Lisible** (indente, replis par noeud) ou **Brut** (modifiable) ; verification a chaque frappe : l'erreur est expliquee avec sa ligne et sa colonne (« virgule attendue apres la valeur de « name » (ligne 14) ») et la correction proposee s'applique d'un clic ; Formater, Compacter, Trier les cles ; arborescence filtrable avec le chemin de chaque valeur (`$.watchers[0].start_script`) ; statistiques |
 | Texte | `.txt`, `.log` | Encodage detecte (BOM, UTF-8, sinon Windows-1252) et changeable ; edition a la demande |
 | NFO | `.nfo`, `.diz` | CP437 (dessins de l'epoque DOS), fond sombre, blocs jointifs, zoom, copie en Unicode ; lecture seule |
@@ -581,11 +584,15 @@ indique ou le telecharger ; la surveillance n'en depend pas.
   contacte encore `substrate.office.com` (Microsoft 365) par un composant
   natif qu'aucune option ne coupe.
 
-Mesures (Windows 11, runtime 158, `tools\mesure_webview2.ps1`, 40 cycles) :
+Mesures de la phase 0 (Windows 11, runtime 158, `tools\mesure_webview2.ps1`,
+40 cycles), a refaire sur la version actuelle (voir Microsoft Defender
+ci-dessous) ; la mesure de la phase 5, interrompue au 6e cycle, donne une
+ouverture de 270 a 300 ms et 3,6 a 4,1 Mo de tas Go apres fermeture,
+conformes a celles-ci :
 
 | Mesure | Valeur |
 |--------|--------|
-| Executable | 7,57 Mo (+0,37 Mo) |
+| Executable | 7,57 Mo en phase 0 ; 9,25 Mo depuis les visionneuses (goldmark, x/text) |
 | Memoire privee au repos, avant toute fenetre web | ~15,9 Mo (inchangee) |
 | Apres la premiere fenetre fermee | ~18,3 Mo |
 | Plafond apres de nombreuses ouvertures | ~23 Mo (dont ~4 Mo gardes en reserve par le runtime Go) |
@@ -593,6 +600,25 @@ Mesures (Windows 11, runtime 158, `tools\mesure_webview2.ps1`, 40 cycles) :
 | Apres fermeture | 0 processus du moteur |
 | Ouverture d'une fenetre | ~275 ms |
 | Aller-retour page - Go | ~0,16 ms |
+
+### Microsoft Defender
+
+Defender a classe un binaire de ProcWatch, non signe et lance depuis le
+dossier temporaire par l'outil de mesure, comme `Trojan:Win32/Bearfoos.A!ml` :
+une detection par apprentissage automatique (suffixe `!ml`), faite en ligne
+au lancement. ProcWatch cumule ce que ces modeles surveillent : crochet
+clavier et frappes simulees (raccourcis), presse-papier, demarrage
+automatique. Le meme binaire analyse sans etre lance ne declenche rien.
+
+* Defender met alors l'executable en quarantaine **et retire l'entree de
+  demarrage automatique** qui le lance (`HKCU\...\Run\ProcWatch`).
+* Remedes : signaler le faux positif a Microsoft (page d'envoi de fichiers de
+  Microsoft Security Intelligence) ; autoriser le fichier dans Securite
+  Windows (Historique de protection) ; a terme, signer l'executable. Une fois
+  l'executable retabli, reinscrire le demarrage automatique dans les
+  options.
+* `_compilation.bat` remplace `build\ProcWatch.exe` : si c'est l'executable
+  de travail (cle Run), une nouvelle compilation detectee le fait perdre.
 
 ### Pistes d'evolution deja preparees
 

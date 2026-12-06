@@ -93,7 +93,11 @@ $init = ($events | Where-Object { $_.etat -eq 'repos initial' }).t
 $final = $events | Where-Object { $_.etat -eq 'repos final' }
 $opened = @($events | Where-Object { $_.etat -eq 'ouverte' })
 $closed = @($events | Where-Object { $_.etat -eq 'fermee' })
-if (-not $init -or -not $final) { Write-Error 'Auto-test incomplet : voir le journal dans ' + $work }
+# Processus arrete avant la fin : plantage, ou antivirus (Defender a deja
+# bloque un binaire lance depuis le dossier temporaire, voir CLAUDE.md).
+if (-not $init -or -not $final) {
+    Write-Error ("Auto-test incomplet (processus arrete avant la fin ; un antivirus a-t-il bloque l'executable ?) : voir le journal dans " + $work)
+}
 
 $openPriv = ($opened | ForEach-Object { Get-Avg $_.t.AddSeconds(1) $_.t.AddSeconds(2.8) 'priv' } | Measure-Object -Average).Average
 $openKids = ($opened | ForEach-Object { Get-Avg $_.t.AddSeconds(1) $_.t.AddSeconds(2.8) 'kids' } | Measure-Object -Average).Average

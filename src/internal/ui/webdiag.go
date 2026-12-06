@@ -40,7 +40,7 @@ func (a *App) showWebError(err error) {
 func (a *App) openWebDiagnostic(background bool, onReady func(*webui.Window), onClosed func()) (*webui.Window, error) {
 	return a.web.Open(webui.WindowSpec{
 		Key:        webDiagnosticKey,
-		Title:      "Diagnostic WebView2 - " + appinfo.Name,
+		Title:      "Diagnostic WebView2 — " + appinfo.Name,
 		Width:      760,
 		Height:     720,
 		MinWidth:   560,
