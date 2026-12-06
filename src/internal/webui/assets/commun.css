@@ -1,0 +1,64 @@
+/* Feuille commune a toutes les pages de ProcWatch.
+   Couleurs et composants repris de l'application systray_service_nfc, pour
+   une apparence identique entre les deux outils. */
+
+:root {
+  --fond: #f3f4f6; --carte: #ffffff; --carte-survol: #f9fafb; --texte: #1b1f27; --doux: #5d6675;
+  --ligne: #e1e4e8; --ligne-forte: #8a93a2; --accent: #1f6fd1; --accent-texte: #ffffff;
+  --vert: #17784a; --orange: #a35200; --rouge: #c0392b;
+  --fond-ok: #e8f5ee; --fond-attention: #fff4e5; --fond-erreur: #fdecea;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #1b1d22; --carte: #24272e; --carte-survol: #2a2e36; --texte: #e8ebf0; --doux: #9aa3b2;
+    --ligne: #353a44; --ligne-forte: #7c8594; --accent: #6ea8ff; --accent-texte: #0f1420;
+    --vert: #4cc38a; --orange: #f0a04b; --rouge: #ff7b6b;
+    --fond-ok: #183226; --fond-attention: #3a2a14; --fond-erreur: #3d1f1c;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--fond); color: var(--texte); overflow: hidden;
+       font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+       user-select: none; }
+input, textarea, select, button { font: inherit; color: inherit; }
+input, textarea, .copiable { user-select: text; }
+[hidden] { display: none !important; }
+code, .mono { font: 12.5px var(--mono); }
+
+/* structure d'une fenetre : en-tete, contenu defilant, pied */
+.appli { height: 100%; display: flex; flex-direction: column; }
+.appli > * { flex: none; }
+.appli > main { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 24px; }
+
+.entete { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px 4px; }
+.marque { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.marque svg { width: 40px; height: 40px; flex: none; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; line-height: 1.2; }
+.sous-titre { color: var(--doux); font-size: 12.5px; }
+.pastille { display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 999px;
+            border: 1px solid var(--ligne); background: var(--carte); font-size: 13px; white-space: nowrap; }
+.pastille .point { width: 8px; height: 8px; border-radius: 50%; background: var(--vert); }
+
+h2 { font-size: 14px; font-weight: 600; margin: 20px 0 8px; }
+.groupe { display: grid; gap: 1px; border-radius: 8px; overflow: hidden; border: 1px solid var(--ligne); background: var(--ligne); }
+.ligne { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: var(--carte); min-height: 52px; }
+.textes { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.titre { font-weight: 500; }
+.aide { color: var(--doux); font-size: 12.5px; }
+.valeur { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.ok { color: var(--vert); } .attention { color: var(--orange); } .erreur { color: var(--rouge); }
+
+button.bouton { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--ligne); background: var(--carte);
+                cursor: pointer; white-space: nowrap; min-height: 32px; }
+button.bouton:hover:not(:disabled) { background: var(--carte-survol); border-color: var(--ligne-forte); }
+button.bouton.principal { background: var(--accent); border-color: var(--accent); color: var(--accent-texte); font-weight: 600; }
+button.bouton:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.pied { display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--ligne); background: var(--carte); }
+.pied .message { flex: 1; min-width: 0; font-size: 13px; color: var(--doux); }

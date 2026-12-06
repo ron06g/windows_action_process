@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -38,6 +39,8 @@ type options struct {
 	allowMultiple    bool
 	console          bool
 	autostartMachine string
+	webDebug         bool
+	webSelfTest      int
 }
 
 func main() {
@@ -60,6 +63,10 @@ func main() {
 		"duplique le journal sur la sortie d'erreur")
 	flag.StringVar(&opts.autostartMachine, "autostart-machine", "",
 		"usage interne (assistant eleve) : inscrit (enable) ou retire (disable) le demarrage automatique pour tous les utilisateurs, puis quitte")
+	flag.BoolVar(&opts.webDebug, "webdebug", false,
+		"fenetres web : outils de developpement et entree de menu du diagnostic")
+	flag.IntVar(&opts.webSelfTest, "webselftest", 0,
+		"usage interne (mesures) : ouvre et ferme N fois la fenetre de diagnostic, puis quitte")
 	flag.BoolVar(&versionFlag, "version", false, "affiche la version et quitte")
 	flag.Parse()
 
@@ -93,6 +100,14 @@ func run(opts options) error {
 
 	logPath, _ := config.DefaultLogPath()
 	exePath, _ := os.Executable()
+
+	// Cache du moteur web : dans le profil local, jamais a cote de
+	// l'executable (Program Files en lecture seule, cle USB du mode portable).
+	cacheRoot, err := os.UserCacheDir()
+	if err != nil {
+		cacheRoot = os.TempDir()
+	}
+	webDataDir := filepath.Join(cacheRoot, appinfo.Name, "WebView2")
 
 	// --- Journal -----------------------------------------------------------
 	logHandle := logging.Setup(logging.Options{
@@ -158,6 +173,9 @@ func run(opts options) error {
 		LogPath:         logPath,
 		ExePath:         exePath,
 		ConfigIsDefault: configIsDefault,
+		WebDataDir:      webDataDir,
+		WebDebug:        opts.webDebug,
+		WebSelfTest:     opts.webSelfTest,
 	})
 	if err != nil {
 		return fmt.Errorf("%w\n\nVerifiez que l'executable a bien ete compile avec "+

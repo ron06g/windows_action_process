@@ -28,6 +28,7 @@ import (
 	"procwatch/internal/executor"
 	"procwatch/internal/platform"
 	"procwatch/internal/proc"
+	"procwatch/internal/webui"
 )
 
 // Deps regroupe les dependances de l'interface.
@@ -44,6 +45,15 @@ type Deps struct {
 	// ConfigIsDefault indique que la configuration est a l'emplacement par
 	// defaut : le demarrage automatique n'a alors pas besoin d'option -config.
 	ConfigIsDefault bool
+
+	// WebDataDir recoit le cache du moteur des fenetres web (WebView2).
+	WebDataDir string
+	// WebDebug active les outils de developpement des fenetres web et
+	// l'entree de menu du diagnostic.
+	WebDebug bool
+	// WebSelfTest, s'il est positif, ouvre et ferme la fenetre de diagnostic
+	// autant de fois apres le demarrage, puis quitte. Sert aux mesures.
+	WebSelfTest int
 }
 
 // App est l'application graphique.
@@ -59,6 +69,10 @@ type App struct {
 	rulesTV    *walk.TableView
 	rulesModel *rulesModel
 	statusLB   *walk.Label
+
+	// web heberge les fenetres en HTML (WebView2). Rien n'est charge tant
+	// qu'aucune n'est ouverte.
+	web *webui.Manager
 
 	// quitting distingue une fermeture demandee par "Quitter" d'un simple clic
 	// sur la croix de la fenetre.
@@ -81,6 +95,15 @@ func New(deps Deps) (*App, error) {
 		a.icon = icon
 	}
 
+	a.web = webui.NewManager(webui.Options{
+		Log:          deps.Log,
+		DataDir:      deps.WebDataDir,
+		Debug:        deps.WebDebug,
+		ExePath:      deps.ExePath,
+		OpenExternal: platform.OpenWithDefaultApp,
+		ReportError:  func(err error) { showError(a.mw, appinfo.Name, err) },
+	})
+
 	if err := a.buildMainWindow(); err != nil {
 		return nil, err
 	}
@@ -97,10 +120,16 @@ func New(deps Deps) (*App, error) {
 // Run demarre la boucle de messages et rend la main a la fermeture.
 func (a *App) Run() int {
 	defer a.dispose()
+	if a.deps.WebSelfTest > 0 {
+		go a.runWebSelfTest(a.deps.WebSelfTest)
+	}
 	return a.mw.Run()
 }
 
 func (a *App) dispose() {
+	if a.web != nil {
+		a.web.CloseAll()
+	}
 	if a.ni != nil {
 		_ = a.ni.Dispose()
 		a.ni = nil
@@ -252,6 +281,11 @@ func (a *App) buildTray() error {
 	}
 	if _, err := add("Ouvrir le journal...", a.openLog); err != nil {
 		return err
+	}
+	if a.deps.WebDebug {
+		if _, err := add("Diagnostic WebView2...", a.showWebDiagnostic); err != nil {
+			return err
+		}
 	}
 	if err := sep(); err != nil {
 		return err

@@ -46,10 +46,14 @@ func powershellPath() string {
 // Un executable lance directement conserve son comportement d'affichage :
 // masquer la fenetre d'une application graphique demandee par l'utilisateur
 // serait un contresens.
+//
+// L'environnement est celui de ProcWatch, moins les variables imposees par la
+// bibliotheque WebView2 (voir scriptEnv).
 func buildCmd(plan Plan, hideWindow bool) *exec.Cmd {
 	cmd := &exec.Cmd{
 		Path: plan.Exe,
 		Dir:  plan.WorkDir,
+		Env:  scriptEnv(os.Environ()),
 	}
 
 	attr := &syscall.SysProcAttr{CmdLine: plan.CmdLine}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Diagnostic WebView2 - ProcWatch</title>
+<link rel="stylesheet" href="commun.css">
+<script src="bridge.js"></script>
+<script src="diagnostic.js" defer></script>
+</head>
+<body>
+<div class="appli">
+  <header class="entete">
+    <div class="marque">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#1d4689"/>
+        <circle cx="14" cy="14" r="6.5" fill="none" stroke="#fff" stroke-width="2.6"/>
+        <path d="M19 19l6 6" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="25.5" cy="7" r="3.4" fill="#40d67a" stroke="#122a54" stroke-width="1.2"/>
+      </svg>
+      <div>
+        <h1>ProcWatch</h1>
+        <div class="sous-titre">Diagnostic WebView2</div>
+      </div>
+    </div>
+    <div class="pastille"><span class="point"></span><span id="etat">Connexion...</span></div>
+  </header>
+
+  <main>
+    <h2>Environnement</h2>
+    <div class="groupe">
+      <div class="ligne"><span class="textes"><span class="titre">Version de ProcWatch</span></span><span class="valeur" id="version">-</span></div>
+      <div class="ligne"><span class="textes"><span class="titre">Runtime WebView2</span></span><span class="valeur" id="runtime">-</span></div>
+      <div class="ligne"><span class="textes"><span class="titre">Dossier de donnees</span><span class="aide">Cache du moteur web, hors du dossier de l'executable.</span></span><code class="copiable" id="dossier">-</code></div>
+      <div class="ligne"><span class="textes"><span class="titre">Ouverture de cette fenetre</span><span class="aide">De la demande d'ouverture a la fin du chargement de la page.</span></span><span class="valeur" id="ouverture">-</span></div>
+    </div>
+
+    <h2>Pont de messages</h2>
+    <div class="groupe">
+      <div class="ligne">
+        <span class="textes"><span class="titre">Aller-retour page - Go</span><span class="aide">Moyenne sur 50 requetes successives.</span></span>
+        <span class="valeur" id="ping">-</span>
+        <button class="bouton" id="mesurer">Mesurer</button>
+      </div>
+    </div>
+
+    <h2>Isolement du reseau</h2>
+    <div class="groupe">
+      <div class="ligne"><span class="textes"><span class="titre">Requete vers Internet depuis la page</span><span class="aide">Doit etre bloquee par la politique de securite.</span></span><span class="valeur" id="reseau">-</span></div>
+      <div class="ligne"><span class="textes"><span class="titre">Lien externe</span><span class="aide">S'ouvre dans le navigateur par defaut, jamais dans cette fenetre.</span></span><a href="https://learn.microsoft.com/microsoft-edge/webview2/" id="lien">Documentation WebView2</a></div>
+    </div>
+  </main>
+
+  <footer class="pied">
+    <span class="message" id="message">Fenetre de diagnostic, visible avec l'option -webdebug.</span>
+    <button class="bouton principal" id="fermer">Fermer</button>
+  </footer>
+</div>
+</body>
+</html>

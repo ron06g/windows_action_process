@@ -11,6 +11,8 @@ go 1.25.0
 //   github.com/lxn/win               -> bindings Win32 utilises par walk
 //   github.com/shirou/gopsutil/v3    -> lecture des lignes de commande des processus
 //   github.com/go-ole/go-ole         -> souscription WMI du mode evenements
+//   github.com/wailsapp/go-webview2  -> fenetres web : chargeur WebView2 (webviewloader)
+//                                       et pont COM (combridge) ; pas pkg/webview2 ni edge
 //   golang.org/x/sys                 -> API Windows (Toolhelp32, registre, mutex)
 
 require (
@@ -18,10 +20,12 @@ require (
 	github.com/lxn/walk v0.0.0-20210112085537-c389da54e794
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	github.com/shirou/gopsutil/v3 v3.24.5
+	github.com/wailsapp/go-webview2 v1.0.23
 	golang.org/x/sys v0.47.0
 )
 
 require (
+	github.com/jchv/go-winloader v0.0.0-20210711035445-715c2860da7e // indirect
 	github.com/lufia/plan9stats v0.0.0-20211012122336-39d0f177ccd0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c // indirect
 	github.com/shoenig/go-m1cpu v0.1.6 // indirect

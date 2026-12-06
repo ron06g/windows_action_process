@@ -173,7 +173,8 @@ ProcWatch.exe -config "D:\config\procwatch.json"
 
 ou via la variable d'environnement `PROCWATCH_CONFIG`.
 
-Autres options : `-loglevel debug`, `-allow-multiple`, `-console`, `-version`.
+Autres options : `-loglevel debug`, `-allow-multiple`, `-console`, `-version`,
+`-webdebug` (diagnostic des fenetres web, voir section 5).
 
 ---
 
@@ -323,6 +324,7 @@ src/
     autostart/                  cles de registre Run (session et machine)
     platform/                   instance unique, ShellExecute, elevation UAC
     ui/                         systray, menus et fenetres (walk)
+    webui/                      fenetres HTML (WebView2) : hote, pont de messages, pages embarquees
 ```
 
 Principes retenus, pensés pour l'evolution :
@@ -375,6 +377,38 @@ Regeneration des icones apres modification du visuel :
 powershell -ExecutionPolicy Bypass -File tools\make_icon.ps1
 _compilation.bat /res
 ```
+
+### Fenetres web (en preparation)
+
+Les prochaines fenetres (page d'options refaite, IdeaList, visionneuses
+Markdown, JSON, texte et NFO) seront des pages HTML affichees par WebView2, le
+moteur web integre a Windows. Plan : `plan_nouvelles_fonctionnalites.md`.
+Le socle est en place (paquet `webui`) ; il n'est visible qu'avec l'option
+`-webdebug`, qui ajoute au menu de l'icone une fenetre de diagnostic.
+
+* Le moteur n'est charge qu'a l'ouverture d'une fenetre et libere a la
+  fermeture de la derniere : au repos, aucun de ses processus ne tourne.
+* Son cache vit dans `%LOCALAPPDATA%\ProcWatch\WebView2`, jamais a cote de
+  l'executable.
+* Les pages sont embarquees dans l'executable ; le moteur est prive de
+  resolution de noms et de proxy, SmartScreen est desactive, les vues sont
+  en mode InPrivate (rien de persistant).
+* Limite connue : tant qu'une fenetre web est ouverte, le moteur WebView2
+  contacte encore `substrate.office.com` (Microsoft 365) par un composant
+  natif qu'aucune option ne coupe.
+
+Mesures (Windows 11, runtime 158, `tools\mesure_webview2.ps1`, 40 cycles) :
+
+| Mesure | Valeur |
+|--------|--------|
+| Executable | 7,57 Mo (+0,37 Mo) |
+| Memoire privee au repos, avant toute fenetre web | ~15,9 Mo (inchangee) |
+| Apres la premiere fenetre fermee | ~18,3 Mo |
+| Plafond apres de nombreuses ouvertures | ~23 Mo (dont ~4 Mo gardes en reserve par le runtime Go) |
+| Fenetre ouverte : processus du moteur | 6 processus, ~178 Mo prives |
+| Apres fermeture | 0 processus du moteur |
+| Ouverture d'une fenetre | ~275 ms |
+| Aller-retour page - Go | ~0,16 ms |
 
 ### Pistes d'evolution deja preparees
 

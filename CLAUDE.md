@@ -31,6 +31,12 @@ go build -trimpath -ldflags="-H windowsgui -s -w" -o ..\build\ProcWatch.exe .\cm
 `go vet ./...` est le moyen le plus rapide de valider un changement : il
 type-verifie tout, y compris `ui`, qui n'a aucun test.
 
+Mesure du cout des fenetres web (memoire, temps d'ouverture, connexions) :
+
+```bat
+powershell -ExecutionPolicy Bypass -File tools\mesure_webview2.ps1 -Cycles 20
+```
+
 Regeneration de l'icone apres modification du visuel :
 
 ```bat
@@ -94,6 +100,29 @@ cycle (`tick`) est identique dans les deux modes.
   `applyConfig` via `reconcileEvents`, uniquement depuis la goroutine de
   boucle.
 
+### Fenetres web (WebView2)
+
+Les nouvelles fenetres (page d'options refaite, IdeaList, visionneuses) sont
+des pages HTML affichees par WebView2, le moteur web integre a Windows ; `walk`
+garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
+`plan_nouvelles_fonctionnalites.md`.
+
+- `webui.Manager` cree les fenetres, sur le fil de la boucle de messages de
+  `walk` (STA, deja initialise par walk). Un seul environnement WebView2 est
+  partage, cree a la premiere ouverture et **libere a la fermeture de la
+  derniere fenetre** : sans fenetre ouverte, aucun processus du moteur.
+- Les pages sont embarquees (`internal/webui/assets`) et servies sous
+  `http://procwatch.localhost/` par interception (WebResourceRequested),
+  avec une CSP stricte. Toute navigation hors de cette origine est annulee ;
+  un lien web suivi par l'utilisateur part dans le navigateur par defaut.
+- Dialogue page <-> Go : `pw.call(methode, donnees)` (reponse correlee par
+  `id`) et `pw.on(evenement, fn)` cote page (`assets/bridge.js`) ;
+  `WindowSpec.Handler` et `Window.Emit` cote Go. Le gestionnaire tourne sur le
+  fil de l'interface : travail long en goroutine, retour par `Emit`.
+- Liaisons COM maison et minimales (`com_windows.go`), gestionnaires
+  d'evenements via `combridge` (pont COM de go-webview2), chargeur
+  `webviewloader` (sans DLL). Voir les pieges ci-dessous.
+
 ### Machine a etats d'une regle
 
 Dans `engine.evaluate` :
@@ -125,7 +154,9 @@ Ne pas casser cet ordre en ajoutant un critere couteux avant les autres.
 
 `config` (donnees + ecriture atomique), `proc` (inventaire + correspondance),
 `engine` (boucle), `procevents` (souscription WMI + hooks WinEvent du mode
-evenements), `executor` (analyse et lancement des commandes), `logging`,
+evenements), `executor` (analyse et lancement des commandes), `webui`
+(fenetres HTML WebView2 : hote Win32, liaisons COM, pont de messages,
+ressources embarquees), `logging`,
 `autostart` (cles Run session et machine ; un vrai service Windows est ecarte
 delibere : session 0 = pas de systray ni de scripts dans la session
 utilisateur), `platform` (instance unique, ShellExecute, RunElevated),
@@ -134,9 +165,10 @@ ou une CLI = ecrire un nouveau `cmd/`, sans toucher au reste. Le drapeau
 `-autostart-machine` est le mode assistant relance en eleve (UAC) par la page
 d'options pour ecrire la cle Run de la machine.
 
-`config`, `proc`, `engine` et `executor/command.go` se compilent et se testent
-partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go` sont
-sous `//go:build windows`.
+`config`, `proc`, `engine`, `executor/command.go` et `webui/protocol.go`
+(protocole de messages, regles d'acces aux ressources) se compilent et se
+testent partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go`
+sont sous `//go:build windows`.
 
 ## Pieges (tous rencontres, tous couteux)
 
@@ -204,6 +236,57 @@ en erreur.
 **Ne pas reintroduire `debug.SetGCPercent` / `debug.FreeOSMemory`.** Teste et
 mesure : degrade l'empreinte d'environ 1,5 Mo au lieu de l'ameliorer.
 
+**go-webview2 : ni `pkg/webview2`, ni `edge.Chromium`.** La liaison generee
+`pkg/webview2` panique a l'initialisation (un rappel prend une `string`,
+refusee par `windows.NewCallback`) : l'importer suffit a faire planter le
+programme. `edge.Chromium` appelle `os.Exit(1)` sur toute erreur et n'offre
+aucun moyen de fermer le controleur. Seuls `webviewloader` et `combridge` sont
+utilises ; les appels COM passent par `webui/com_windows.go`.
+
+**Les rangs des methodes COM viennent de `WebView2.h`** (paquet NuGet
+Microsoft.Web.WebView2, `build\native\include`), jamais de la liaison
+generee, dont certains accesseurs (`Settings4`, `Controller2`) sont rattaches
+a la mauvaise interface. Une interface COM publiee ne change plus.
+
+**`put_Bounds` recoit un RECT de 16 octets : par adresse en x64**, dans deux
+registres en ARM64 (`putBounds`). Le passer par valeur donne une vue vide.
+
+**`webviewloader` modifie l'environnement du processus a son chargement**
+(variables `WEBVIEW2_*` vides ou forcees). Les scripts en heriteraient, ce qui
+neutraliserait les reglages WebView2 des applications qu'ils lancent :
+`executor.scriptEnv` les retire.
+
+**Livre a lui-meme, WebView2 contacte Microsoft des son lancement**
+(configuration et experimentations Edge avec identifiant client,
+SmartScreen et sa telemetrie, rapports d'erreurs reseau, recherche WPAD),
+constate par journal reseau (`--log-net-log`). `webui.isolationArgs`
+(`--host-resolver-rules="MAP * ~NOTFOUND"`, `--no-proxy-server`,
+`--disable-background-networking`) et `IsReputationCheckingRequired = FALSE`
+coupent tout ce qui passe par la pile reseau de Chromium. Reste, tant
+qu'une fenetre est ouverte, quelques connexions HTTPS du processus principal
+du moteur vers `substrate.office.com` (identifie par capture `pktmon` et
+SNI) : composant natif d'Edge, absent du journal reseau, insensible a ces
+options comme au mode InPrivate, et sans option documentee pour le couper.
+Ces options Chromium ne sont pas garanties par Microsoft : refaire
+`tools\mesure_webview2.ps1` apres chaque mise a jour du runtime.
+
+**Les vues sont creees en mode InPrivate** (`ICoreWebView2Environment10`) :
+aucun profil, rien de persistant dans le dossier de donnees. Les pages ne
+doivent donc compter sur aucun stockage du navigateur (localStorage,
+IndexedDB) : l'etat vit cote Go.
+
+**Ne jamais fermer une fenetre web dans un rappel WebView2.** `Window.Close`
+poste `WM_CLOSE` ; les autres actions declenchees depuis un rappel passent par
+`Window.later`.
+
+**Pour attribuer un processus ou une connexion au moteur, ne pas se fier a
+l'identifiant du parent.** Windows ne le met pas a jour quand le parent meurt ;
+les nombreux processus ephemeres du moteur reutilisent des identifiants, et
+un processus etranger (Outlook, Teams, qui utilisent aussi
+`msedgewebview2.exe`) semble alors descendre de ProcWatch. Critere fiable :
+`--user-data-dir=...\ProcWatch\WebView2` dans la ligne de commande, ou enfant
+cree apres son parent (`tools\mesure_webview2.ps1`).
+
 ## Tester l'interface graphique
 
 Aucun test automatise ne couvre `ui`. Pour valider un changement visuel :
@@ -220,6 +303,15 @@ Pieges du harnais de test, pas du code :
   differentes et l'image est tronquee.
 - Chaque appel a l'outil PowerShell est un **nouveau processus** : les types
   `Add-Type` et le PATH ne persistent pas d'un appel a l'autre.
+- Passer un pointeur nul a une fonction Win32 depuis PowerShell exige
+  `[NullString]::Value` : `$null` devient une chaine vide (`FindWindow`
+  echoue alors sans erreur).
+
+Pour les fenetres web : `-webdebug` ajoute au menu de l'icone l'entree
+"Diagnostic WebView2..." (et active les outils de developpement) ;
+`-webselftest N` ouvre et ferme N fois la fenetre de diagnostic sans prendre
+le focus, journalise chaque etape, puis quitte. La classe des fenetres hotes
+est `ProcWatchWebHost`.
 
 ## Conventions
 
