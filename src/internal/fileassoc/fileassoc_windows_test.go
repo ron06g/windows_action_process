@@ -42,6 +42,9 @@ func TestRegisterStateUnregister(t *testing.T) {
 	if v, _ := getString(root+registered, AppName); v != capabilities {
 		t.Errorf("RegisteredApplications : %q", v)
 	}
+	if v, _ := getString(classes(`ProcWatch.md\DefaultIcon`), ""); v != `"C:\Outils\ProcWatch\ProcWatch.exe",1` {
+		t.Errorf("icone du type : %q", v)
+	}
 
 	// Aucun choix de l'utilisateur : association directe.
 	direct, err := SetDefault(md, exe)
@@ -80,5 +83,37 @@ func TestRegisterStateUnregister(t *testing.T) {
 	}
 	if hasValue(root+registered, AppName) {
 		t.Error("RegisteredApplications laisse")
+	}
+}
+
+// Inscription d'avant les icones par type : l'icone de l'application est
+// remplacee par celle du type, seulement pour les types de cet executable.
+func TestRefreshIcons(t *testing.T) {
+	sandbox(t)
+	const exe = `C:\Outils\ProcWatch\ProcWatch.exe`
+	const other = `D:\Essai\ProcWatch.exe`
+	md, _ := Find("md")
+	nfo, _ := Find("nfo")
+	if err := Register(md, exe); err != nil {
+		t.Fatal(err)
+	}
+	if err := Register(nfo, other); err != nil {
+		t.Fatal(err)
+	}
+	_ = setString(classes(`ProcWatch.md\DefaultIcon`), "", `"`+exe+`",0`)
+	_ = setString(classes(`ProcWatch.nfo\DefaultIcon`), "", `"`+other+`",0`)
+
+	changed, err := RefreshIcons(exe)
+	if err != nil || !changed {
+		t.Fatalf("RefreshIcons : %v %v", changed, err)
+	}
+	if v, _ := getString(classes(`ProcWatch.md\DefaultIcon`), ""); v != `"`+exe+`",1` {
+		t.Errorf("md : %q", v)
+	}
+	if v, _ := getString(classes(`ProcWatch.nfo\DefaultIcon`), ""); v != `"`+other+`",0` {
+		t.Errorf("type d'un autre executable modifie : %q", v)
+	}
+	if changed, _ := RefreshIcons(exe); changed {
+		t.Error("seconde passe : changement signale sans raison")
 	}
 }

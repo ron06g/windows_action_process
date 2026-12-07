@@ -93,6 +93,9 @@ type WindowSpec struct {
 	// OnPlacement recoit la position et la taille de la fenetre a sa
 	// fermeture (fenetre normale), pour la rouvrir de meme.
 	OnPlacement func(Placement)
+	// Icon est le rang de l'icone de la fenetre dans l'executable (barre de
+	// titre, barre des taches) : 0, celle de l'application.
+	Icon int
 	// Page est le chemin de la page dans les ressources embarquees.
 	Page string
 	// Resource sert les ressources propres a la fenetre, demandees sous
@@ -119,9 +122,9 @@ type Manager struct {
 	windows    map[string]*Window
 
 	runtimeVersion string
-	iconsLoaded    bool
-	iconLarge      win.HICON
-	iconSmall      win.HICON
+	// icons : icones grande et petite de l'executable, par rang, chargees a
+	// la premiere fenetre qui les demande et gardees ensuite.
+	icons map[int][2]win.HICON
 }
 
 // NewManager prepare le gestionnaire. Rien n'est charge avant la premiere
@@ -158,12 +161,22 @@ func (m *Manager) RuntimeVersion() (string, error) {
 // DataDir rend le dossier de donnees du moteur web.
 func (m *Manager) DataDir() string { return m.opts.DataDir }
 
-func (m *Manager) icons() (large, small win.HICON) {
-	if !m.iconsLoaded {
-		m.iconLarge, m.iconSmall = exeIcons(m.opts.ExePath)
-		m.iconsLoaded = true
+// iconsAt rend les icones de rang index de l'executable ; celles de
+// l'application si ce rang n'existe pas (executable compile sans les icones
+// des types).
+func (m *Manager) iconsAt(index int) (large, small win.HICON) {
+	if m.icons == nil {
+		m.icons = map[int][2]win.HICON{}
 	}
-	return m.iconLarge, m.iconSmall
+	if ic, ok := m.icons[index]; ok {
+		return ic[0], ic[1]
+	}
+	large, small = exeIcons(m.opts.ExePath, index)
+	if large == 0 && small == 0 && index != 0 {
+		large, small = m.iconsAt(0)
+	}
+	m.icons[index] = [2]win.HICON{large, small}
+	return large, small
 }
 
 // Open ouvre une fenetre, ou ramene au premier plan celle qui porte deja la

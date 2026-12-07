@@ -37,12 +37,21 @@ Mesure du cout des fenetres web (memoire, temps d'ouverture, connexions) :
 powershell -ExecutionPolicy Bypass -File tools\mesure_webview2.ps1 -Cycles 20
 ```
 
-Regeneration de l'icone apres modification du visuel :
+Regeneration des icones (application et types de fichiers) apres
+modification du visuel ; `-Apercu <dossier>` ajoute une planche PNG :
 
 ```bat
 powershell -ExecutionPolicy Bypass -File tools\make_icon.ps1
 _compilation.bat /res
 ```
+
+Les icones sont compilees dans `rsrc.syso` dans un ordre fixe (liste `ICONS`
+de `_compilation.bat`) ; leur rang est celui des constantes de
+`assets/assets.go`, utilisees par `fileassoc` (`DefaultIcon`) et par les
+visionneuses (`WindowSpec.Icon`). Changer l'ordre d'un cote impose de le
+changer de l'autre. `_compilation.bat` regenere `rsrc.syso` si une icone est
+plus recente que lui. `fileassoc.RefreshIcons`, au demarrage, remet a jour
+l'icone des types deja inscrits par le meme executable.
 
 Go peut etre absent du PATH herite par les outils alors qu'il est installe :
 verifier `C:\Program Files\Go\bin\go.exe` avant de conclure a une absence.

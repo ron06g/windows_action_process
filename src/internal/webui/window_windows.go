@@ -150,7 +150,7 @@ func newWindow(m *Manager, spec WindowSpec) (*Window, error) {
 		_, _, _ = procDwmSetWindowAttribute.Call(uintptr(hwnd), dwmwaCornerPref, uintptr(unsafe.Pointer(&pref)), 4)
 	}
 
-	large, small := m.icons()
+	large, small := m.iconsAt(spec.Icon)
 	if large != 0 {
 		win.SendMessage(hwnd, win.WM_SETICON, 1, uintptr(large)) // ICON_BIG
 	}

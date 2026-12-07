@@ -101,7 +101,7 @@ func deleteTree(path string) error {
 // applications par defaut.
 func Register(g Group, exe string) error {
 	cmd := Command(exe)
-	icon := `"` + exe + `",0`
+	icon := IconValue(g, exe)
 	steps := []struct{ path, name, value string }{
 		{classes(g.ProgID), "", g.Description},
 		{classes(g.ProgID), "FriendlyTypeName", g.Description},
@@ -127,6 +127,33 @@ func Register(g Group, exe string) error {
 	}
 	notify()
 	return nil
+}
+
+// RefreshIcons remet a jour l'icone des types deja inscrits par cet
+// executable (une inscription faite avant les icones par type pointait sur
+// celle de l'application). Un type inscrit par un autre executable (autre
+// copie, instance d'essai) n'est pas touche. Rend vrai si l'explorateur a
+// ete prevenu d'un changement.
+func RefreshIcons(exe string) (bool, error) {
+	changed := false
+	for _, g := range Groups {
+		cmd, ok := getString(classes(g.ProgID+`\shell\open\command`), "")
+		if !ok || !strings.EqualFold(cmd, Command(exe)) {
+			continue
+		}
+		want := IconValue(g, exe)
+		if cur, _ := getString(classes(g.ProgID+`\DefaultIcon`), ""); strings.EqualFold(cur, want) {
+			continue
+		}
+		if err := setString(classes(g.ProgID+`\DefaultIcon`), "", want); err != nil {
+			return changed, err
+		}
+		changed = true
+	}
+	if changed {
+		notify()
+	}
+	return changed, nil
 }
 
 // userChoice rend le choix enregistre par l'utilisateur pour une extension

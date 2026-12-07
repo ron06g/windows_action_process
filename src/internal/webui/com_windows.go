@@ -281,8 +281,9 @@ func newMemStream(data []byte) (com, error) {
 	return com{*(*unsafe.Pointer)(unsafe.Pointer(&r))}, nil
 }
 
-// exeIcons extrait les icones grande et petite de l'executable.
-func exeIcons(exePath string) (large, small win.HICON) {
+// exeIcons extrait les icones grande et petite de rang index de
+// l'executable.
+func exeIcons(exePath string, index int) (large, small win.HICON) {
 	if exePath == "" {
 		return 0, 0
 	}
@@ -290,7 +291,7 @@ func exeIcons(exePath string) (large, small win.HICON) {
 	if err != nil {
 		return 0, 0
 	}
-	_, _, _ = procExtractIconExW.Call(uintptr(unsafe.Pointer(p)), 0,
+	_, _, _ = procExtractIconExW.Call(uintptr(unsafe.Pointer(p)), uintptr(index),
 		uintptr(unsafe.Pointer(&large)), uintptr(unsafe.Pointer(&small)), 1)
 	return large, small
 }

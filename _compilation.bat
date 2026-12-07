@@ -22,6 +22,9 @@ set "OUT=%ROOT%build"
 set "EXE=%OUT%\ProcWatch.exe"
 set "MANIFEST=%SRC%\app.manifest"
 set "ICON=%SRC%\assets\icon.ico"
+rem Icones compilees, dans cet ordre : l'application (rang 0), puis les types
+rem de fichiers des visionneuses (rangs 1 a 4, voir src\assets\assets.go).
+set "ICONS=%ICON%,%SRC%\assets\type_md.ico,%SRC%\assets\type_json.ico,%SRC%\assets\type_txt.ico,%SRC%\assets\type_nfo.ico"
 set "SYSO=%SRC%\cmd\procwatch\rsrc.syso"
 set "MODULE=procwatch"
 set "VERSION=1.0.0"
@@ -116,6 +119,15 @@ rem ---------------------------------------------------------------------------
 echo  [4/6] Ressources Windows ^(icone + manifeste^)...
 if defined FORCERES if exist "%SYSO%" del /q "%SYSO%" >nul 2>&1
 
+rem Une icone plus recente que rsrc.syso le rend perime : regeneration.
+if exist "%SYSO%" (
+    powershell -NoProfile -Command "if (Get-ChildItem '%SRC%\assets\*.ico' | Where-Object { $_.LastWriteTime -gt (Get-Item '%SYSO%').LastWriteTime }) { exit 1 }" >nul 2>&1
+    if errorlevel 1 (
+        echo        Icones modifiees : regeneration de rsrc.syso
+        del /q "%SYSO%" >nul 2>&1
+    )
+)
+
 if exist "%SYSO%" (
     echo        OK - deja present ^(utilisez /res pour regenerer^)
     echo.
@@ -123,14 +135,17 @@ if exist "%SYSO%" (
 )
 
 if not exist "%MANIFEST%" goto :err_manifest
-if not exist "%ICON%"     goto :err_icon
+for %%I in ("%ICONS:,=" "%") do if not exist "%%~I" (
+    set "ICON=%%~I"
+    goto :err_icon
+)
 
 echo        Generation de rsrc.syso via %RSRC% ...
 pushd "%SRC%"
-go run %RSRC% -manifest "%MANIFEST%" -ico "%ICON%" -arch amd64 -o "%SYSO%"
+go run %RSRC% -manifest "%MANIFEST%" -ico "%ICONS%" -arch amd64 -o "%SYSO%"
 if errorlevel 1 (
     echo        Echec ; nouvelle tentative avec la derniere version de rsrc...
-    go run github.com/akavel/rsrc@latest -manifest "%MANIFEST%" -ico "%ICON%" -arch amd64 -o "%SYSO%"
+    go run github.com/akavel/rsrc@latest -manifest "%MANIFEST%" -ico "%ICONS%" -arch amd64 -o "%SYSO%"
     if errorlevel 1 (
         popd
         goto :err_rsrc
@@ -337,7 +352,7 @@ echo.
 echo   Installation manuelle puis nouvelle tentative :
 echo.
 echo       go install github.com/akavel/rsrc@latest
-echo       "%%USERPROFILE%%\go\bin\rsrc.exe" -manifest "%MANIFEST%" -ico "%ICON%" -arch amd64 -o "%SYSO%"
+echo       "%%USERPROFILE%%\go\bin\rsrc.exe" -manifest "%MANIFEST%" -ico "%ICONS%" -arch amd64 -o "%SYSO%"
 echo.
 goto :echec
 

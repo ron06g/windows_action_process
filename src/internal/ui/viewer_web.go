@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"procwatch/assets"
 	"procwatch/internal/appinfo"
 	"procwatch/internal/platform"
 	"procwatch/internal/viewer"
@@ -46,6 +47,20 @@ type viewersState struct {
 }
 
 func viewerKey(path string) string { return "viewer:" + strings.ToLower(path) }
+
+// viewerIcon rend l'icone d'une visionneuse : celle de son type de fichier,
+// la meme que dans l'explorateur.
+func viewerIcon(k viewer.Kind) int {
+	switch k {
+	case viewer.Markdown:
+		return assets.IconMarkdown
+	case viewer.JSON:
+		return assets.IconJSON
+	case viewer.NFO:
+		return assets.IconNFO
+	}
+	return assets.IconText
+}
 
 func (a *App) windowPlacements() *webui.PlacementStore {
 	if a.viewers.placements == nil {
@@ -105,6 +120,7 @@ func (a *App) openViewer(path string) {
 		Height:    780,
 		MinWidth:  640,
 		MinHeight: 420,
+		Icon:      viewerIcon(s.Doc.Kind),
 		Placement: placement,
 		OnPlacement: func(p webui.Placement) {
 			if err := a.windowPlacements().Set(viewerPlacementName, p); err != nil {

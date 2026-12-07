@@ -12,21 +12,33 @@
 // registre vit dans fileassoc_windows.go.
 package fileassoc
 
+import (
+	"fmt"
+
+	"procwatch/assets"
+)
+
 // Group est un ensemble d'extensions ouvertes par la meme visionneuse.
 type Group struct {
 	ID          string
 	Exts        []string
 	ProgID      string
 	Description string
+	// Icon est le rang de l'icone du type dans l'executable (assets).
+	Icon int
 }
 
 // Groups sont les types de fichiers que ProcWatch propose d'ouvrir.
 var Groups = []Group{
-	{ID: "md", Exts: []string{".md", ".markdown"}, ProgID: "ProcWatch.md", Description: "Document Markdown"},
-	{ID: "json", Exts: []string{".json"}, ProgID: "ProcWatch.json", Description: "Fichier JSON"},
-	{ID: "txt", Exts: []string{".txt"}, ProgID: "ProcWatch.txt", Description: "Document texte"},
-	{ID: "nfo", Exts: []string{".nfo"}, ProgID: "ProcWatch.nfo", Description: "Fichier NFO"},
+	{ID: "md", Exts: []string{".md", ".markdown"}, ProgID: "ProcWatch.md", Description: "Document Markdown", Icon: assets.IconMarkdown},
+	{ID: "json", Exts: []string{".json"}, ProgID: "ProcWatch.json", Description: "Fichier JSON", Icon: assets.IconJSON},
+	{ID: "txt", Exts: []string{".txt"}, ProgID: "ProcWatch.txt", Description: "Document texte", Icon: assets.IconText},
+	{ID: "nfo", Exts: []string{".nfo"}, ProgID: "ProcWatch.nfo", Description: "Fichier NFO", Icon: assets.IconNFO},
 }
+
+// IconValue rend la valeur DefaultIcon d'un groupe : l'executable et le rang
+// de l'icone du type.
+func IconValue(g Group, exe string) string { return fmt.Sprintf(`"%s",%d`, exe, g.Icon) }
 
 // Find rend le groupe d'identifiant id.
 func Find(id string) (Group, bool) {

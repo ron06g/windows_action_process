@@ -336,6 +336,12 @@ encodage, fins de ligne, taille), enregistrement Ctrl+S.
   s'ouvre pour le confirmer, sauf pour un type de fichier que l'utilisateur
   n'a encore associe a rien. Retrait : Options > Avance, ou
   `ProcWatch.exe -unregister-files`.
+* **Icones par type** : chaque type a son icone, dans l'explorateur comme
+  dans la barre de titre et la barre des taches de sa visionneuse : page a
+  coin plie et badge de couleur (Markdown indigo au logo M↓, JSON ambre aux
+  accolades, texte turquoise aux lignes, NFO page sombre aux blocs neon). Un
+  type inscrit avant ces icones recoit la sienne au demarrage suivant de
+  ProcWatch, s'il a ete inscrit par le meme executable.
 
 ### La fenetre de recherche de processus
 
@@ -545,7 +551,7 @@ le journal, ni pour le bouton **Tester**, qui le signale dans son compte rendu.
 src/
   go.mod                        module "procwatch"
   app.manifest                  Common Controls 6 + DPI (integre par rsrc)
-  assets/                       icone embarquee (go:embed) + source .ico
+  assets/                       icone embarquee (go:embed), sources .ico (application, types de fichiers)
   cmd/procwatch/                point d'entree : cablage des modules uniquement
   internal/
     appinfo/                    nom, version, noms de fichiers
@@ -613,12 +619,18 @@ compilent et se testent sur tout systeme ; `ui`, `platform`, `autostart`,
 l'inventaire des processus, l'enregistrement des raccourcis et les
 associations de fichiers sont sous `//go:build windows`.
 
-Regeneration des icones apres modification du visuel :
+Regeneration des icones apres modification du visuel (application et types
+de fichiers ; `-Apercu <dossier>` produit en plus une planche PNG de toutes
+les tailles) :
 
 ```bat
 powershell -ExecutionPolicy Bypass -File tools\make_icon.ps1
-_compilation.bat /res
+_compilation.bat
 ```
+
+`_compilation.bat` regenere `rsrc.syso` des qu'une icone est plus recente
+que lui. Les icones y sont compilees dans un ordre fixe : application (rang
+0), Markdown, JSON, texte, NFO (rangs 1 a 4, `assets/assets.go`).
 
 ### Fenetres web
 

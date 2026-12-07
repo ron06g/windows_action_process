@@ -27,6 +27,7 @@ import (
 	"procwatch/internal/config"
 	"procwatch/internal/engine"
 	"procwatch/internal/executor"
+	"procwatch/internal/fileassoc"
 	"procwatch/internal/hotkeys"
 	"procwatch/internal/platform"
 	"procwatch/internal/proc"
@@ -156,6 +157,18 @@ func New(deps Deps) (*App, error) {
 		}); err != nil {
 			deps.Log.Warn("reception des fichiers d'une autre instance impossible", "erreur", err)
 		}
+	}
+
+	// Types de fichiers inscrits avant les icones par type : leur icone est
+	// remise a jour (hors du demarrage : l'explorateur est prevenu).
+	if deps.ExePath != "" {
+		go func() {
+			if changed, err := fileassoc.RefreshIcons(deps.ExePath); err != nil {
+				deps.Log.Warn("mise a jour des icones des types de fichiers", "erreur", err)
+			} else if changed {
+				deps.Log.Info("icones des types de fichiers mises a jour")
+			}
+		}()
 	}
 
 	return a, nil
