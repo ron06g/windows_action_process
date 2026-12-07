@@ -46,6 +46,9 @@ type Config struct {
 	DetectionMode DetectionMode `json:"detection_mode,omitempty"`
 	// NotificationsEnabled active les bulles de notification Windows.
 	NotificationsEnabled bool `json:"notifications_enabled"`
+	// NotifyLifecycle affiche une bulle au demarrage et a la fermeture de
+	// ProcWatch (par Quitter).
+	NotifyLifecycle bool `json:"notify_lifecycle"`
 	// MonitoringEnabled memorise l'etat de l'interrupteur global du menu.
 	MonitoringEnabled bool `json:"monitoring_enabled"`
 	// InitDelaySeconds est le delai de grace applique au demarrage de
@@ -303,6 +306,9 @@ type IdeaListConfig struct {
 	// CloseOnBlur ferme la fenetre quand elle perd le focus, comme les
 	// fenetres de la zone de notification de Windows.
 	CloseOnBlur bool `json:"close_on_blur"`
+	// NotifyExternal affiche une bulle quand un fichier de liste est modifie
+	// hors d'IdeaList (autre poste, editeur, client de synchronisation).
+	NotifyExternal bool `json:"notify_external"`
 }
 
 // TrayAction est l'action declenchee par un clic sur l'icone de notification.
@@ -451,13 +457,14 @@ func Default() Config {
 	return Config{
 		PollIntervalSeconds:  DefaultPollIntervalSeconds,
 		NotificationsEnabled: true,
+		NotifyLifecycle:      true,
 		MonitoringEnabled:    true,
 		InitDelaySeconds:     DefaultInitDelaySeconds,
 		FireOnInitialState:   false,
 		HideScriptWindows:    true,
 		ScriptTimeoutSeconds: 0,
 		LogLevel:             DefaultLogLevel,
-		IdeaList:             IdeaListConfig{Files: []string{}, CloseOnBlur: true},
+		IdeaList:             IdeaListConfig{Files: []string{}, CloseOnBlur: true, NotifyExternal: true},
 		// Actifs par defaut : un raccourci ajoute dans les options fonctionne
 		// sans autre manipulation. Sans raccourci, rien n'est charge.
 		Hotkeys:  HotkeysConfig{Enabled: true, Items: []Hotkey{}},

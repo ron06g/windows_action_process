@@ -200,8 +200,13 @@ func TestIdeaListDefaultsAndNormalize(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"log_level":"info"}`), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.IdeaList.Enabled || len(cfg.IdeaList.Files) != 0 || !cfg.IdeaList.CloseOnBlur {
+	if cfg.IdeaList.Enabled || len(cfg.IdeaList.Files) != 0 || !cfg.IdeaList.CloseOnBlur || !cfg.IdeaList.NotifyExternal {
 		t.Fatalf("valeurs par defaut : %+v", cfg.IdeaList)
+	}
+	// Bulles de demarrage et de fermeture : actives si la cle est absente
+	// (fichier ecrit par une version anterieure).
+	if !cfg.NotifyLifecycle {
+		t.Fatal("notify_lifecycle absent doit valoir true")
 	}
 
 	// Cle partielle : les autres champs gardent leur valeur par defaut.

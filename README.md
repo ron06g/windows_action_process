@@ -82,7 +82,7 @@ notification**, a cote de l'horloge.
 | Editer config.json... | Ouvre le fichier dans l'editeur par defaut |
 | Ouvrir le journal... | Ouvre `ProcWatch.log` |
 | A propos | Version et emplacements |
-| Quitter | **Seul** moyen d'arreter l'application |
+| Quitter | **Seul** moyen d'arreter l'application. Une bulle confirme l'arret ; l'icone disparait 3 secondes apres, une fois la bulle lue (tout le reste s'arrete aussitot) |
 
 Les entrees qui correspondent a une action ProcWatch rappellent, a droite, le
 raccourci clavier qui la declenche s'il y en a un (voir Raccourcis clavier).
@@ -119,11 +119,11 @@ categories :
 
 | Onglet | Reglages |
 |--------|----------|
-| General | Demarrage automatique ; clic gauche sur l'icone ; notifications |
+| General | Demarrage automatique ; clic gauche sur l'icone ; notifications des regles ; bulles de demarrage et de fermeture |
 | Surveillance | Mode de detection et intervalle ; delai d'initialisation ; declenchement si le processus est deja la ; console des scripts masquee |
 | Raccourcis | Activation globale ; raccourcis clavier (voir ci-dessous) |
 | Visionneuses | Par categorie : commun (numeros de ligne, retour a la ligne, police, rechargement), Markdown, JSON, texte et NFO ; associations de fichiers |
-| IdeaList | Activation ; fichiers de liste (un onglet par fichier, ordre, ajout par la boite de dialogue de Windows) ; fermeture a la perte du focus |
+| IdeaList | Activation ; fichiers de liste (un onglet par fichier, ordre, ajout par la boite de dialogue de Windows) ; fermeture a la perte du focus ; bulle sur modification exterieure |
 | Avance | Niveau du journal (desactive par defaut) ; duree maximale d'un script ; emplacements (configuration, journal, cache) ; retrait des associations de fichiers ; version du moteur web |
 
 Une pastille signale l'onglet qui contient des modifications ; **Enregistrer**
@@ -248,9 +248,15 @@ focus la referment ; l'epingle la garde ouverte.
   ecrite aussitot ; si le fichier a change ailleurs entre-temps, elle est
   rejouee sur sa derniere version (l'idee est retrouvee par son texte et
   celui de ses parents). Tant que la fenetre est ouverte, les fichiers sont
-  relus toutes les 2 secondes pour afficher les changements venus d'ailleurs ;
-  au repos, rien ne tourne. Une copie de conflit laissee par le client de
-  synchronisation (`idees (1).md`...) est signalee.
+  relus toutes les 2 secondes pour afficher les changements venus d'ailleurs.
+  Une copie de conflit laissee par le client de synchronisation
+  (`idees (1).md`...) est signalee.
+* **Modifications exterieures** : IdeaList fermee, une bulle signale une liste
+  modifiee hors d'IdeaList (autre poste, editeur, script) ; un clic sur la
+  bulle ouvre IdeaList sur cette liste. Les ecritures d'IdeaList elle-meme ne
+  sont jamais signalees. Cout : la taille et la date de chaque fichier
+  relues toutes les 10 secondes, le contenu seulement si elles changent.
+  Reglable dans Options > IdeaList.
 
 ### Raccourcis clavier
 
@@ -427,6 +433,7 @@ avec un message qui le dit.
 | `poll_interval_seconds` | `2` | Periode de scrutation (0.5 a 3600, fractions acceptees) |
 | `detection_mode` | `"polling"` | `polling` (scrutation) ou `events` (notifications du systeme) |
 | `notifications_enabled` | `true` | Bulles Windows sur declenchement |
+| `notify_lifecycle` | `true` | Bulle au demarrage de ProcWatch et quand on le quitte |
 | `monitoring_enabled` | `true` | Etat de l'interrupteur global |
 | `init_delay_seconds` | `10` | Delai de grace du script d'initialisation |
 | `fire_on_initial_state` | `false` | Declenche `start_script` si le processus est deja la au demarrage |
@@ -436,6 +443,7 @@ avec un message qui le dit.
 | `idealist.enabled` | `false` | Active IdeaList |
 | `idealist.files` | `[]` | Fichiers de liste, dans l'ordre des onglets |
 | `idealist.close_on_blur` | `true` | Ferme IdeaList quand elle perd le focus |
+| `idealist.notify_external` | `true` | Bulle quand une liste est modifiee hors d'IdeaList (IdeaList fermee) |
 | `tray_left_click` | `"main_window"` | Clic gauche sur l'icone : `main_window`, `options`, `idealist` ou `none` |
 | `hotkeys.enabled` | `true` | Active les raccourcis clavier (sans raccourci, rien n'est charge) |
 | `hotkeys.items` | `[]` | Raccourcis : voir ci-dessous |

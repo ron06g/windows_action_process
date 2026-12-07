@@ -286,6 +286,14 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
   (jamais au repos), operation appliquee apres relecture si le fichier a
   change (`File.Changed`), ecriture atomique sans `.bak`. La page ne peut
   ecrire ni ouvrir qu'un fichier configure.
+- Modifications exterieures (`idealist.ExternalWatch`, portable, teste ;
+  `ui/idealist_external.go`) : taille et date des fichiers relues toutes
+  les 10 s, contenu relu et compare (sha256) seulement si elles changent.
+  IdeaList annonce ses ecritures AVANT de les faire (`Expect`) : une
+  verification tombee entre l'ecriture et l'annonce prendrait sinon sa
+  propre ecriture pour exterieure. Bulle seulement IdeaList fermee (ouverte,
+  son bandeau le dit) ; un clic l'ouvre sur la liste. Seule activite au
+  repos d'IdeaList, desactivable (`idealist.notify_external`).
 - Clic sur l'icone pendant que la fenetre est ouverte : la perte du focus la
   ferme avant que le clic n'arrive ; `ideaReopenGuard` evite de la rouvrir
   aussitot (bascule ouvrir/fermer).

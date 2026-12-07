@@ -330,6 +330,11 @@ func (a *App) applyIdeaOp(path string, op idealist.Op) (any, error) {
 		_, _ = a.ideaFile(path, true)
 		return map[string]any{"onglet": a.ideaTab(path), "erreur": err.Error()}, nil
 	}
+	if a.ideaExt != nil {
+		// Annoncee avant d'ecrire : la surveillance ne la prendra pas pour
+		// une modification exterieure.
+		a.ideaExt.Expect(path, f.Doc.Bytes())
+	}
 	if err := f.Save(); err != nil {
 		a.deps.Log.Warn("ecriture d'une liste IdeaList", "fichier", path, "erreur", err)
 		_, _ = a.ideaFile(path, true)

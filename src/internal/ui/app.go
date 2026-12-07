@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
@@ -29,6 +30,7 @@ import (
 	"procwatch/internal/executor"
 	"procwatch/internal/fileassoc"
 	"procwatch/internal/hotkeys"
+	"procwatch/internal/idealist"
 	"procwatch/internal/platform"
 	"procwatch/internal/proc"
 	"procwatch/internal/webui"
@@ -108,6 +110,16 @@ type App struct {
 	// quitting distingue une fermeture demandee par "Quitter" d'un simple clic
 	// sur la croix de la fenetre.
 	quitting bool
+
+	// balloonClick : action d'un clic sur la derniere bulle (ouvrir IdeaList
+	// sur une liste modifiee ailleurs), affichee a balloonAt.
+	balloonClick func()
+	balloonAt    time.Time
+
+	// ideaExt surveille les fichiers de liste pour signaler les
+	// modifications exterieures ; ideaExtStop arrete sa boucle.
+	ideaExt     *idealist.ExternalWatch
+	ideaExtStop chan struct{}
 }
 
 // New construit l'interface. La boucle de messages n'est pas encore demarree
@@ -145,6 +157,7 @@ func New(deps Deps) (*App, error) {
 	a.refreshMenu(deps.Store.Config())
 	a.refreshRules()
 	a.startHotkeys()
+	a.refreshIdeaExternal(deps.Store.Config())
 	if deps.ListenFiles {
 		if err := platform.ListenFiles(func(paths []string) {
 			// Appele pendant que l'autre instance attend : l'ouverture est
@@ -180,6 +193,7 @@ func (a *App) Run() int {
 	if a.deps.WebSelfTest > 0 {
 		go a.runWebSelfTest(a.deps.WebSelfTest)
 	}
+	a.mw.Synchronize(a.notifyStarted)
 	if len(a.deps.OpenFiles) > 0 {
 		a.mw.Synchronize(func() {
 			for _, p := range a.deps.OpenFiles {
@@ -191,6 +205,7 @@ func (a *App) Run() int {
 }
 
 func (a *App) dispose() {
+	a.stopIdeaExternal()
 	if a.hk != nil {
 		a.hk.Close()
 	}
@@ -284,8 +299,9 @@ func (a *App) buildTray() error {
 	// Clic gauche : action choisie dans les options (fenetre principale par
 	// defaut). Pas de double-clic : le distinguer obligerait a retarder
 	// chaque simple clic.
+	ni.MessageClicked().Attach(a.balloonClicked)
 	ni.MouseDown().Attach(func(_, _ int, button walk.MouseButton) {
-		if button != walk.LeftButton {
+		if button != walk.LeftButton || a.quitting {
 			return
 		}
 		switch a.deps.Store.Config().TrayLeftClick.Normalized() {
@@ -392,11 +408,7 @@ func (a *App) buildTray() error {
 
 // Notify implemente engine.Notifier : affiche une bulle Windows.
 func (a *App) Notify(title, message string) {
-	a.mw.Synchronize(func() {
-		if a.ni != nil {
-			_ = a.ni.ShowInfo(title, message)
-		}
-	})
+	a.mw.Synchronize(func() { a.balloon(title, message, nil) })
 }
 
 // OnEngineChange recoit l'etat publie par le moteur, depuis sa goroutine.
@@ -414,6 +426,7 @@ func (a *App) OnConfigChange(cfg config.Config) {
 		a.pushOptionsConfig(cfg)
 		a.pushLiveState()
 		a.ideaListConfigChanged()
+		a.refreshIdeaExternal(cfg)
 		a.hk.Apply(cfg.Hotkeys)
 	})
 }
@@ -537,12 +550,6 @@ func (a *App) openLog() {
 
 func (a *App) showAbout() {
 	runAboutDialog(a.mw, a.deps, a.icon)
-}
-
-func (a *App) quit() {
-	a.deps.Log.Info("fermeture demandee par l'utilisateur")
-	a.quitting = true
-	walk.App().Exit(0)
 }
 
 func (a *App) dialogDeps() dialogDeps {

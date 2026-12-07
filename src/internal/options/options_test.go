@@ -65,6 +65,7 @@ func TestFromConfig(t *testing.T) {
 		Demarrage:           AutostartUser,
 		ClicGauche:          "main_window",
 		Notifications:       true,
+		NotifDemarrage:      true,
 		Detection:           "events",
 		Intervalle:          1.5,
 		DelaiInit:           config.DefaultInitDelaySeconds,
@@ -75,6 +76,7 @@ func TestFromConfig(t *testing.T) {
 		IdeaList:            false,
 		IdeaListFichiers:    []string{},
 		IdeaListFermer:      true,
+		IdeaListNotif:       true,
 		Raccourcis:          true,
 		RaccourcisListe:     []Raccourci{},
 		VisNumeros:          true,
@@ -97,7 +99,7 @@ func TestFromConfig(t *testing.T) {
 
 func TestPatchIdeaList(t *testing.T) {
 	var p Patch
-	raw := `{"idealist":true,"idealistFermer":false,"idealistFichiers":["D:\\Projets\\IDEES.md","G:\\Mon Drive\\maison.MD"],"clicGauche":"idealist"}`
+	raw := `{"idealist":true,"idealistFermer":false,"idealistNotif":false,"notifDemarrage":false,"idealistFichiers":["D:\\Projets\\IDEES.md","G:\\Mon Drive\\maison.MD"],"clicGauche":"idealist"}`
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +108,7 @@ func TestPatchIdeaList(t *testing.T) {
 		t.Fatal(err)
 	}
 	il := cfg.IdeaList
-	if !il.Enabled || il.CloseOnBlur || len(il.Files) != 2 || cfg.TrayLeftClick != config.TrayIdeaList {
+	if !il.Enabled || il.CloseOnBlur || il.NotifyExternal || cfg.NotifyLifecycle || len(il.Files) != 2 || cfg.TrayLeftClick != config.TrayIdeaList {
 		t.Fatalf("IdeaList non appliquee : %+v, clic %q", il, cfg.TrayLeftClick)
 	}
 

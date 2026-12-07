@@ -11,11 +11,11 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 
 // Onglet de chaque reglage, pour la pastille « modifie » des onglets.
 const ONGLET = {
-  demarrage: "general", clicGauche: "general", notifications: "general",
+  demarrage: "general", clicGauche: "general", notifications: "general", notifDemarrage: "general",
   detection: "surveillance", intervalle: "surveillance", delaiInit: "surveillance",
   declencherSiPresent: "surveillance", masquerConsoles: "surveillance",
   niveauJournal: "avance", dureeMaxScript: "avance",
-  idealist: "idealist", idealistFichiers: "idealist", idealistFermer: "idealist",
+  idealist: "idealist", idealistFichiers: "idealist", idealistFermer: "idealist", idealistNotif: "idealist",
   raccourcis: "raccourcis", raccourcisListe: "raccourcis",
   visNumeros: "visionneuses", visRetour: "visionneuses", visPolice: "visionneuses", visTaille: "visionneuses",
   visRecharger: "visionneuses", mdOuverture: "visionneuses", mdSynchro: "visionneuses", jsonOuverture: "visionneuses",

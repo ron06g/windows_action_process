@@ -75,6 +75,10 @@
           <span class="textes"><span class="titre">Notifications</span><span class="aide">Bulle Windows à chaque déclenchement de script.</span></span>
           <input type="checkbox" class="interrupteur" data-champ="notifications">
         </label>
+        <label class="ligne">
+          <span class="textes"><span class="titre">Démarrage et fermeture</span><span class="aide">Bulle Windows quand ProcWatch démarre et quand on le quitte.</span></span>
+          <input type="checkbox" class="interrupteur" data-champ="notifDemarrage">
+        </label>
       </div>
     </section>
 
@@ -326,6 +330,10 @@
         <label class="ligne">
           <span class="textes"><span class="titre">Fermer quand elle perd le focus</span><span class="aide">Comme les fenêtres de la zone de notification. L'épingle de la fenêtre la garde ouverte au cas par cas.</span></span>
           <input type="checkbox" class="interrupteur" data-champ="idealistFermer">
+        </label>
+        <label class="ligne">
+          <span class="textes"><span class="titre">Signaler les modifications extérieures</span><span class="aide">Bulle Windows quand une liste est modifiée hors d'IdeaList (autre poste, éditeur, synchronisation), IdeaList fermée. Coût : la date des fichiers relue toutes les 10 secondes.</span></span>
+          <input type="checkbox" class="interrupteur" data-champ="idealistNotif">
         </label>
       </div>
     </section>

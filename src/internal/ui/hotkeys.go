@@ -95,9 +95,7 @@ func (a *App) runAppAction(action config.AppAction) {
 		if a.deps.Store.Config().MonitoringEnabled {
 			state = "Surveillance reprise"
 		}
-		if a.ni != nil {
-			_ = a.ni.ShowInfo(appinfo.Name, state)
-		}
+		a.balloon(appinfo.Name, state, nil)
 	}
 }
 
@@ -145,6 +143,9 @@ func (a *App) onHotkeyCaptured(k hotkeys.CapturedKey) {
 func (a *App) notifyError(title, message string) {
 	a.mw.Synchronize(func() {
 		if a.ni != nil {
+			// Un clic sur cette bulle ne doit pas declencher l'action d'une
+			// bulle precedente.
+			a.balloonClick = nil
 			_ = a.ni.ShowError(title, truncate(message, 250))
 		}
 	})

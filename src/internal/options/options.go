@@ -112,6 +112,7 @@ type Values struct {
 	Demarrage           Autostart   `json:"demarrage"`
 	ClicGauche          string      `json:"clicGauche"`
 	Notifications       bool        `json:"notifications"`
+	NotifDemarrage      bool        `json:"notifDemarrage"`
 	Detection           string      `json:"detection"`
 	Intervalle          float64     `json:"intervalle"`
 	DelaiInit           int         `json:"delaiInit"`
@@ -122,6 +123,7 @@ type Values struct {
 	IdeaList            bool        `json:"idealist"`
 	IdeaListFichiers    []string    `json:"idealistFichiers"`
 	IdeaListFermer      bool        `json:"idealistFermer"`
+	IdeaListNotif       bool        `json:"idealistNotif"`
 	Raccourcis          bool        `json:"raccourcis"`
 	RaccourcisListe     []Raccourci `json:"raccourcisListe"`
 	VisNumeros          bool        `json:"visNumeros"`
@@ -161,6 +163,7 @@ func FromConfig(cfg config.Config, autostart Autostart) Values {
 		Demarrage:           autostart,
 		ClicGauche:          string(cfg.TrayLeftClick.Normalized()),
 		Notifications:       cfg.NotificationsEnabled,
+		NotifDemarrage:      cfg.NotifyLifecycle,
 		Detection:           string(cfg.DetectionMode.Normalized()),
 		Intervalle:          cfg.PollIntervalSeconds,
 		DelaiInit:           cfg.InitDelaySeconds,
@@ -171,6 +174,7 @@ func FromConfig(cfg config.Config, autostart Autostart) Values {
 		IdeaList:            cfg.IdeaList.Enabled,
 		IdeaListFichiers:    append([]string{}, cfg.IdeaList.Files...),
 		IdeaListFermer:      cfg.IdeaList.CloseOnBlur,
+		IdeaListNotif:       cfg.IdeaList.NotifyExternal,
 		Raccourcis:          cfg.Hotkeys.Enabled,
 		RaccourcisListe:     shortcutsFrom(cfg.Hotkeys.Items),
 		VisNumeros:          cfg.Viewers.LineNumbers,
@@ -258,6 +262,7 @@ type Patch struct {
 	Demarrage           *Autostart   `json:"demarrage,omitempty"`
 	ClicGauche          *string      `json:"clicGauche,omitempty"`
 	Notifications       *bool        `json:"notifications,omitempty"`
+	NotifDemarrage      *bool        `json:"notifDemarrage,omitempty"`
 	Detection           *string      `json:"detection,omitempty"`
 	Intervalle          *float64     `json:"intervalle,omitempty"`
 	DelaiInit           *int         `json:"delaiInit,omitempty"`
@@ -268,6 +273,7 @@ type Patch struct {
 	IdeaList            *bool        `json:"idealist,omitempty"`
 	IdeaListFichiers    *[]string    `json:"idealistFichiers,omitempty"`
 	IdeaListFermer      *bool        `json:"idealistFermer,omitempty"`
+	IdeaListNotif       *bool        `json:"idealistNotif,omitempty"`
 	Raccourcis          *bool        `json:"raccourcis,omitempty"`
 	RaccourcisListe     *[]Raccourci `json:"raccourcisListe,omitempty"`
 	VisNumeros          *bool        `json:"visNumeros,omitempty"`
@@ -288,10 +294,10 @@ type Patch struct {
 // TouchesConfig indique si le patch modifie la configuration. Le demarrage
 // automatique, qui vit dans le registre, n'en fait pas partie.
 func (p Patch) TouchesConfig() bool {
-	return p.ClicGauche != nil || p.Notifications != nil || p.Detection != nil ||
+	return p.ClicGauche != nil || p.Notifications != nil || p.NotifDemarrage != nil || p.Detection != nil ||
 		p.Intervalle != nil || p.DelaiInit != nil || p.DeclencherSiPresent != nil ||
 		p.MasquerConsoles != nil || p.DureeMaxScript != nil || p.NiveauJournal != nil ||
-		p.IdeaList != nil || p.IdeaListFichiers != nil || p.IdeaListFermer != nil ||
+		p.IdeaList != nil || p.IdeaListFichiers != nil || p.IdeaListFermer != nil || p.IdeaListNotif != nil ||
 		p.Raccourcis != nil || p.RaccourcisListe != nil || p.touchesViewers()
 }
 
@@ -382,6 +388,9 @@ func (p Patch) Apply(cfg *config.Config) error {
 	if p.Notifications != nil {
 		next.NotificationsEnabled = *p.Notifications
 	}
+	if p.NotifDemarrage != nil {
+		next.NotifyLifecycle = *p.NotifDemarrage
+	}
 	if p.Detection != nil {
 		m := config.DetectionMode(*p.Detection)
 		if m != config.DetectPolling && m != config.DetectEvents {
@@ -432,6 +441,9 @@ func (p Patch) Apply(cfg *config.Config) error {
 	}
 	if p.IdeaListFermer != nil {
 		next.IdeaList.CloseOnBlur = *p.IdeaListFermer
+	}
+	if p.IdeaListNotif != nil {
+		next.IdeaList.NotifyExternal = *p.IdeaListNotif
 	}
 	if p.IdeaListFichiers != nil {
 		files, err := validateListFiles(*p.IdeaListFichiers)
