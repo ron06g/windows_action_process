@@ -210,13 +210,23 @@ focus la referment ; l'epingle la garde ouverte.
 * **Manipulation** : cocher, cliquer sur le texte pour le modifier, croix
   rouge pour supprimer (Ctrl+Z annule), bouton **+** pour ajouter : la
   nouvelle idee prend le niveau et la section de la derniere idee visible et
-  se place apres ses sous-idees (Entree enchaine une nouvelle idee). Une idee
+  se place apres ses sous-idees (Entree enchaine une nouvelle idee). Pour
+  intercaler une idee, survoler l'espace entre deux idees : une ligne
+  **+ ———** apparait ; un clic ouvre la saisie a cet endroit, au niveau de
+  l'idee du dessous (sous la derniere idee d'une section : a la fin de la
+  section). Tab et Maj+Tab ajustent le niveau. Une idee
   longue est coupee a deux lignes ; l'info-bulle donne le texte complet et la
   note. La poignee deplace une idee et ses sous-idees, d'une section a
   l'autre (au-dessus d'un en-tete : fin de la section precedente) ; glisser
   vers la droite ou la gauche change le niveau. Au clavier : Tab et Maj+Tab
   (niveau, en saisie), Alt+fleches (deplacer, y compris vers la section
   voisine ; changer de niveau), Espace (cocher), Suppr.
+* **Sections pliables** : un clic sur l'en-tete replie ou deplie la section
+  (ses sous-sections avec elle), Ctrl+clic agit sur toutes ; au clavier,
+  fleche gauche ou droite sur l'en-tete. L'en-tete compte les idees restant a
+  faire. Tout est deplie par defaut ; les sections repliees le restent d'une
+  ouverture a l'autre, jusqu'a la sortie de ProcWatch. Une idee ajoutee ou
+  deplacee dans une section repliee la deplie.
 * **Panneau d'edition** : l'icone a droite d'une idee (toujours visible sur
   une idee qui a une note) ou Ctrl+E ouvre, dans la fenetre, le texte complet
   et la note, modifiables (Ctrl+Entree enregistre, Echap annule). Pendant

@@ -109,6 +109,9 @@ function envoyer(op, cible, silencieux) {
   const p = fileOps
     .then(() => pw.call("idealist.operation", { chemin, op }))
     .then((r) => {
+      if (r.resultat && (op.type === "inserer" || op.type === "deplacer")) {
+        deplierPour(r.onglet, r.resultat.index);
+      }
       appliquerOnglet(r.onglet);
       if (r.erreur) {
         if (silencieux) {
@@ -151,6 +154,7 @@ const ICONES = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   crayon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
   note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 19h4"/></svg>',
+  chevron: '<svg class="il-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
 };
 
 function el(balise, classe, texte) {
@@ -270,17 +274,22 @@ function afficherListe() {
     return;
   }
   // Les en-tetes precedent la premiere idee de leur section ; une section
-  // sans idee n'apparait que si l'une de ses sous-sections en a.
+  // sans idee n'apparait que si l'une de ses sous-sections en a. Une
+  // section repliee cache ses idees et ses sous-sections.
   const s = o.sections || [];
+  const etat = etatSections(o);
   let derniere = -1;
   o.idees.forEach((it, i) => {
     for (let k = derniere + 1; k <= it.section; k++) {
-      if (s[k] && s[k].visible) {
-        ul.append(enteteSection(k));
+      if (s[k] && s[k].visible && !etat.enteteCache[k]) {
+        ul.append(enteteSection(k, etat));
       }
     }
     derniere = Math.max(derniere, it.section);
-    ul.append(carte(it, i));
+    if (it.section < 0 || !etat.ideesCachees[it.section]) {
+      const finSection = i + 1 >= o.idees.length || o.idees[i + 1].section !== it.section;
+      ul.append(carte(it, i, finSection));
+    }
   });
   if (edition && edition.nouvelle) {
     const li = carteNouvelle();
@@ -296,23 +305,156 @@ function afficherListe() {
   marquerCoupures();
 }
 
-function enteteSection(k) {
+// Etat des sections d'un onglet : parent de chacune, idees restant a faire
+// (sous-sections comprises), en-tetes caches (un ancetre est replie) et
+// idees cachees (la section ou un ancetre est replie).
+function etatSections(o) {
+  const s = o.sections || [];
+  const parent = s.map((x, k) => {
+    for (let p = k - 1; p >= 0; p--) {
+      if (s[p].niveau < x.niveau) {
+        return p;
+      }
+    }
+    return -1;
+  });
+  const restantes = s.map(() => 0);
+  for (const it of o.idees) {
+    for (let k = it.section; k >= 0 && !it.fait; k = parent[k]) {
+      restantes[k]++;
+    }
+  }
+  const enteteCache = [];
+  const ideesCachees = [];
+  let niveauReplie = Infinity; // niveau de la section repliee englobante
+  s.forEach((x, k) => {
+    if (x.niveau <= niveauReplie) {
+      niveauReplie = Infinity;
+    }
+    enteteCache[k] = niveauReplie !== Infinity;
+    ideesCachees[k] = enteteCache[k] || !!x.repliee;
+    if (!enteteCache[k] && x.repliee) {
+      niveauReplie = x.niveau;
+    }
+  });
+  return { parent, restantes, enteteCache, ideesCachees };
+}
+
+function enteteSection(k, etat) {
   const s = sections();
   const min = Math.min(...s.filter((x) => x.visible).map((x) => x.niveau));
-  const li = el("li", "il-section");
+  const repliee = !!s[k].repliee;
+  const li = el("li", "il-section" + (repliee ? " repliee" : ""));
   li.dataset.section = k;
   li.style.setProperty("--rang", Math.min(s[k].niveau - min, 3));
-  const t = el("span", "", s[k].titre || "Sans titre");
-  t.setAttribute("role", "heading");
-  t.setAttribute("aria-level", String(s[k].niveau));
-  li.append(t);
+  const titre = el("div");
+  titre.setAttribute("role", "heading");
+  titre.setAttribute("aria-level", String(s[k].niveau));
+  const b = el("button", "il-section-bouton");
+  b.type = "button";
+  b.setAttribute("aria-expanded", String(!repliee));
+  b.title = (repliee ? "Déplier" : "Replier") + " la section (Ctrl+clic : toutes les sections)";
+  b.innerHTML = ICONES.chevron;
+  const reste = etat.restantes[k];
+  const compte = el("span", "il-compte", String(reste));
+  compte.setAttribute("aria-label", `${reste} idée${reste > 1 ? "s" : ""} à faire`);
+  b.append(el("span", "il-section-titre", s[k].titre || "Sans titre"), compte);
+  b.addEventListener("click", (e) => replier(k, e.ctrlKey));
+  b.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      // Comme une arborescence : gauche replie, droite deplie.
+      e.preventDefault();
+      if ((e.key === "ArrowLeft") !== repliee) {
+        replier(k, false);
+      }
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      naviguer(li, e.key === "ArrowUp" ? -1 : 1);
+    }
+  });
+  titre.append(b);
+  li.append(titre);
   return li;
 }
 
-function carte(it, i) {
+// Replie ou deplie une section, ou toutes (Ctrl+clic). ProcWatch garde
+// l'etat : la fenetre se ferme a chaque perte du focus.
+function replier(k, toutes) {
+  const o = onglet();
+  if (!o || glisse || edition) {
+    return;
+  }
+  const s = o.sections;
+  const replie = !s[k].repliee;
+  const cibles = toutes ? s.map((_, j) => j).filter((j) => s[j].visible) : [k];
+  for (const j of cibles) {
+    s[j].repliee = replie;
+  }
+  pw.call("idealist.replier", { chemin: o.chemin, titres: cibles.map((j) => s[j].titre), replie }).catch(() => {});
+  afficherListe();
+  const b = document.querySelector(`#liste .il-section[data-section="${k}"] .il-section-bouton`);
+  if (b) {
+    b.focus();
+  }
+}
+
+// Deplie la section de l'idee i d'un onglet, et ses ancetres : une idee
+// ajoutee ou deplacee dans une section repliee doit rester visible.
+function deplierPour(o, i) {
+  const it = o.idees[i];
+  if (!it || !o.sections) {
+    return;
+  }
+  const etat = etatSections(o);
+  const titres = [];
+  for (let k = it.section; k >= 0; k = etat.parent[k]) {
+    if (o.sections[k].repliee) {
+      o.sections[k].repliee = false;
+      titres.push(o.sections[k].titre);
+    }
+  }
+  if (titres.length) {
+    pw.call("idealist.replier", { chemin: o.chemin, titres, replie: false }).catch(() => {});
+  }
+}
+
+// Fleches haut et bas : idee ou en-tete affiche voisin.
+function naviguer(depuis, sens) {
+  let v = sens < 0 ? depuis.previousElementSibling : depuis.nextElementSibling;
+  while (v && !v.matches(".il-carte[data-index], .il-section")) {
+    v = sens < 0 ? v.previousElementSibling : v.nextElementSibling;
+  }
+  const cible = v && v.querySelector(".il-texte, .il-section-bouton");
+  if (cible) {
+    cible.focus();
+  }
+}
+
+// Ligne d'insertion "+ ----" : au survol de l'espace entre deux idees.
+// Au-dessus d'une carte, elle insere devant elle, a son niveau ; sous la
+// derniere carte d'une section, a la fin de la section.
+function boutonInserer(i, apres) {
+  const b = el("button", "il-inserer" + (apres ? " apres" : ""));
+  b.type = "button";
+  b.tabIndex = -1;
+  b.innerHTML = '<span class="il-inserer-plus">' + ICONES.plus + "</span>";
+  b.setAttribute("aria-label", "Insérer une idée ici");
+  b.title = "Insérer une idée ici";
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    intercaler(i, apres);
+  });
+  return b;
+}
+
+function carte(it, i, finSection) {
   const li = el("li", "il-carte" + (it.fait ? " faite" : ""));
   li.dataset.index = i;
   li.style.setProperty("--niveau", it.niveau);
+  li.append(boutonInserer(i, false));
+  if (finSection) {
+    li.append(boutonInserer(i, true));
+  }
 
   const poignee = el("button", "il-poignee");
   poignee.type = "button";
@@ -490,7 +632,25 @@ function nouvelleIdee() {
     return;
   }
   const k = derniereVisible();
+  if (k >= 0) {
+    // Toutes les sections repliees : la saisie se fait dans celle de
+    // l'idee d'ancrage, depliee pour rester visible.
+    deplierPour(o, k);
+  }
   edition = { nouvelle: true, niveau: k >= 0 ? idees()[k].niveau : 0, apres: k };
+  afficherListe();
+}
+
+// Saisie d'une nouvelle idee a la ligne d'insertion choisie : devant l'idee
+// i, a son niveau, ou apres elle (derniere de sa section), au meme niveau.
+function intercaler(i, apres) {
+  const o = onglet();
+  if (!o || o.erreur || glisse || edition || !idees()[i]) {
+    return;
+  }
+  edition = apres
+    ? { nouvelle: true, niveau: idees()[i].niveau, apres: i }
+    : { nouvelle: true, niveau: idees()[i].niveau, devant: i };
   afficherListe();
 }
 
@@ -516,8 +676,16 @@ function derniereVisible() {
   return partielle >= 0 ? partielle : idees().length - 1;
 }
 
-// Place la carte de saisie apres la sous-liste de l'idee d'ancrage.
+// Place la carte de saisie devant l'idee choisie, ou apres la sous-liste de
+// l'idee d'ancrage.
 function placerNouvelle(ul, li) {
+  if (edition.devant !== undefined) {
+    const c = ul.querySelector(`.il-carte[data-index="${edition.devant}"]`);
+    if (c) {
+      ul.insertBefore(li, c);
+      return;
+    }
+  }
   const a = edition.apres;
   if (a < 0 || a >= idees().length) {
     ul.append(li);
@@ -542,9 +710,14 @@ function carteNouvelle() {
   saisie.placeholder = "Nouvelle idée";
   li.append(el("span", "il-poignee"), coche, saisie);
 
-  // Niveau maximal : un cran de plus que l'idee qui precede la carte.
-  const apres = edition.apres;
-  const precedente = apres >= 0 && apres < idees().length ? finSousListe(apres) - 1 : -1;
+  // Niveau maximal : un cran de plus que l'idee qui precede la carte (aucune
+  // en tete de liste).
+  const devant = edition.devant;
+  const apres = devant === undefined ? edition.apres : -1;
+  let precedente = apres >= 0 && apres < idees().length ? finSousListe(apres) - 1 : -1;
+  if (devant !== undefined) {
+    precedente = devant > 0 && !idees()[devant].debut ? devant - 1 : -1;
+  }
   const max = precedente >= 0 ? idees()[precedente].niveau + 1 : 0;
 
   let fini = false;
@@ -555,7 +728,10 @@ function carteNouvelle() {
     fini = true;
     const t = saisie.value.replace(/[\r\n\t]+/g, " ").trim();
     const niveau = edition ? edition.niveau : 0;
-    const pos = apres >= 0 && apres < idees().length ? apresSousListe(apres) : { avant: null, section: null };
+    let pos = apres >= 0 && apres < idees().length ? apresSousListe(apres) : { avant: null, section: null };
+    if (devant !== undefined && idees()[devant]) {
+      pos = { avant: ref(devant), section: null };
+    }
     finEdition();
     if (!t) {
       return;
@@ -823,12 +999,11 @@ function toucheCarte(e, i) {
   } else if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "e") {
     e.preventDefault();
     ouvrirPanneau(i);
-  } else if (e.key === "ArrowUp" && i > 0) {
+  } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    // Idee ou en-tete affiche voisin : celles des sections repliees sont
+    // sautees.
     e.preventDefault();
-    focusCarte(i - 1);
-  } else if (e.key === "ArrowDown" && i < l.length - 1) {
-    e.preventDefault();
-    focusCarte(i + 1);
+    naviguer(e.target.closest(".il-carte"), e.key === "ArrowUp" ? -1 : 1);
   } else if (e.key === "Enter" || e.key === "F2") {
     e.preventDefault();
     commencerEdition(i);

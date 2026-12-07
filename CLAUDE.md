@@ -253,6 +253,16 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
   d'edition dans la fenetre (une autre fenetre fermerait la fenetre volante)
   qui suspend la fermeture a la perte du focus (`idealist.edition`) ; "+"
   au niveau et dans la section de la derniere idee entierement visible.
+- Ligne d'insertion "+ ----" : bouton `.il-inserer` dans chaque carte, a
+  cheval sur l'espace de 6 px qui la precede (et sous la derniere carte
+  d'une section), visible au survol, hors tabulation. Saisie
+  `{ nouvelle, devant: i }` (devant l'idee i, a son niveau) ou
+  `{ nouvelle, apres: k }` (apres la sous-liste de k).
+- Sections pliables, depliees par defaut : etat garde par ProcWatch
+  (`ideaListState.folded`, par fichier puis titre, `idealist.replier`),
+  pas par la page, qui disparait a chaque perte du focus ; jamais ecrit sur
+  le disque. Une idee inseree ou deplacee dans une section repliee la deplie
+  (`deplierPour`, avant d'afficher l'onglet recu).
 - `ui/idealist_web.go` : fenetre volante (`WindowSpec.Flyout`), relecture des
   fichiers a l'ouverture puis toutes les 2 s tant qu'elle est visible
   (jamais au repos), operation appliquee apres relecture si le fichier a

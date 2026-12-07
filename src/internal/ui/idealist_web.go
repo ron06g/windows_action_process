@@ -40,6 +40,10 @@ type ideaListState struct {
 	// pinned : fenetre epinglee ; editing : panneau d'edition ouvert. L'un
 	// ou l'autre suspend la fermeture a la perte du focus.
 	pinned, editing bool
+	// folded : sections repliees, par fichier puis par titre. Garde ici et
+	// non dans la page : la fenetre se ferme a chaque perte du focus. Vit le
+	// temps de la session, rien n'est ecrit sur le disque.
+	folded map[string]map[string]bool
 }
 
 // toggleIdeaList ouvre IdeaList, ou la ferme si elle est ouverte.
@@ -99,6 +103,7 @@ type ideaSection struct {
 	Titre   string `json:"titre"`
 	Niveau  int    `json:"niveau"`
 	Visible bool   `json:"visible"`
+	Repliee bool   `json:"repliee,omitempty"`
 }
 
 type ideaTab struct {
@@ -154,8 +159,9 @@ func (a *App) ideaTab(path string) ideaTab {
 			Section: it.Section, Note: it.Note, Debut: it.Start,
 		})
 	}
+	folded := a.idea.folded[strings.ToLower(path)]
 	for _, s := range f.Doc.Sections {
-		t.Sections = append(t.Sections, ideaSection{Titre: s.Title, Niveau: s.Level, Visible: s.Shown})
+		t.Sections = append(t.Sections, ideaSection{Titre: s.Title, Niveau: s.Level, Visible: s.Shown, Repliee: folded[s.Title]})
 	}
 	t.Faites, t.Total = f.Doc.Counts()
 
@@ -221,6 +227,34 @@ func (a *App) ideaListHandler(w *webui.Window, method string, data json.RawMessa
 			a.idea.editing = on
 		}
 		a.applyIdeaCloseOnBlur(w)
+		return nil, nil
+
+	case "idealist.replier":
+		var req struct {
+			Chemin string   `json:"chemin"`
+			Titres []string `json:"titres"`
+			Replie bool     `json:"replie"`
+		}
+		if err := json.Unmarshal(data, &req); err != nil {
+			return nil, err
+		}
+		if err := a.configuredListFile(req.Chemin); err != nil {
+			return nil, err
+		}
+		if a.idea.folded == nil {
+			a.idea.folded = map[string]map[string]bool{}
+		}
+		key := strings.ToLower(req.Chemin)
+		if a.idea.folded[key] == nil {
+			a.idea.folded[key] = map[string]bool{}
+		}
+		for _, t := range req.Titres {
+			if req.Replie {
+				a.idea.folded[key][t] = true
+			} else {
+				delete(a.idea.folded[key], t)
+			}
+		}
 		return nil, nil
 
 	case "idealist.ongletActif":

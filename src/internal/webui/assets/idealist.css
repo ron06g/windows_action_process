@@ -48,13 +48,32 @@ body { border: 1px solid var(--ligne-forte); }
 .il-saisie { flex: 1; min-width: 0; border: 0; padding: 4px 2px; background: none; outline: none;
              resize: none; overflow: hidden; line-height: inherit; }
 .il-carte.il-nouvelle { border-style: dashed; border-color: var(--accent); }
+/* Ligne d'insertion "+ ----" : a cheval sur l'espace entre deux cartes
+   (6 px), visible au survol seulement. */
+.il-carte { position: relative; }
+.il-inserer { position: absolute; left: -2px; right: 0; top: -11px; height: 16px; z-index: 2; display: flex; align-items: center;
+              gap: 4px; padding: 0; border: 0; background: none; cursor: pointer; opacity: 0; transition: opacity .1s; }
+.il-inserer.apres { top: auto; bottom: -11px; }
+.il-inserer:hover, .il-inserer:focus-visible { opacity: 1; }
+.il-inserer::after { content: ""; flex: 1; height: 2px; border-radius: 1px; background: var(--accent); }
+.il-inserer-plus { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 50%;
+                   background: var(--accent); color: var(--accent-texte); }
+.il-inserer-plus svg { width: 11px; height: 11px; }
+body.glisser .il-inserer, .il-carte.il-nouvelle .il-inserer { display: none; }
 .il-carte .editer { opacity: 0; }
 .il-carte:hover .editer, .il-carte:focus-within .editer, .il-carte .editer.a-note { opacity: 1; }
 .il-carte .editer.a-note { color: var(--accent); }
 
-.il-section { list-style: none; padding: 10px 4px 0 calc(4px + var(--rang, 0) * 14px); color: var(--doux);
+.il-section { list-style: none; padding: 6px 0 0 calc(var(--rang, 0) * 14px); color: var(--doux);
               font-weight: 700; font-size: calc(13.5px - var(--rang, 0) * .75px); overflow-wrap: anywhere; }
-.il-section:first-child { padding-top: 2px; }
+.il-section:first-child { padding-top: 0; }
+.il-section-bouton { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px 4px 2px; border: 0;
+                     border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.il-section-bouton:hover { background: var(--carte-survol); color: var(--texte); }
+.il-section-titre { flex: 1; min-width: 0; }
+.il-section .il-compte { font-weight: 600; }
+.il-chevron { width: 14px; height: 14px; flex: none; transition: transform .15s; }
+.il-section.repliee .il-chevron { transform: rotate(-90deg); }
 
 .il-emplacement { list-style: none; min-height: 40px; margin-left: calc(var(--niveau, 0) * 22px);
                   border: 1.5px dashed var(--accent); border-radius: 8px;

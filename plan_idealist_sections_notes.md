@@ -43,6 +43,20 @@ listes.
     inchange.
 
 Non verifie faute de materiel : deux ecrans, deux echelles differentes.
+
+Ajout du 2026-12-07 : sections pliables, depliees par defaut (demande de
+l'utilisateur). Clic sur l'en-tete, Ctrl+clic pour toutes, fleches gauche
+et droite sur l'en-tete ; compte des idees restant a faire ; etat garde
+par ProcWatch le temps de la session. Essaye au navigateur integre (faux
+pont relaye a de vrais fichiers) : repli, Ctrl+clic, etat conserve a la
+reouverture, "+" et Alt+Bas vers une section repliee (depliee), fleches qui
+sautent les idees cachees.
+
+Ajout du 2026-12-07 : ligne d'insertion "+ ----" entre deux idees (demande
+de l'utilisateur), au survol ; devant l'idee du dessous, a son niveau, ou a
+la fin d'une section sous sa derniere idee. Essaye au navigateur integre :
+rendu au survol, insertion d'une sous-idee entre deux soeurs, saisie en
+chaine, fin de section avec Tab (sous-idee), ecriture au bon endroit.
 Observe sans lien avec ce lot : ouverte par un raccourci simule, la fenetre
 volante ne prend pas le premier plan (elle le prend au premier clic) ; a
 confirmer avec une vraie frappe.
