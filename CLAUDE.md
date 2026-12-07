@@ -258,6 +258,15 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
   d'une section), visible au survol, hors tabulation. Saisie
   `{ nouvelle, devant: i }` (devant l'idee i, a son niveau) ou
   `{ nouvelle, apres: k }` (apres la sous-liste de k).
+- Creation de section : une nouvelle idee saisie `# Titre` (ou `##` a
+  `######`) devient l'operation `section` : titre ecrit a l'emplacement de
+  la saisie, niveau de la section ou il s'insere sauf `##`+ explicite, et
+  jamais 1 par defaut (il nommerait l'onglet). Emplacement `Debut` : devant
+  la premiere idee d'une section, ou juste sous son titre et son
+  soulignement si elle n'en a pas (une section creee en fin d'une autre a
+  pu prendre le texte libre qui suivait). Sections affichees : avec idees,
+  vides (ni texte ni sous-section) ou creees ici dans la session
+  (`ideaListState.created`).
 - Sections pliables, depliees par defaut : etat garde par ProcWatch
   (`ideaListState.folded`, par fichier puis titre, `idealist.replier`),
   pas par la page, qui disparait a chaque perte du focus ; jamais ecrit sur

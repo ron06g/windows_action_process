@@ -273,22 +273,30 @@ function afficherListe() {
   if (o.erreur) {
     return;
   }
-  // Les en-tetes precedent la premiere idee de leur section ; une section
-  // sans idee n'apparait que si l'une de ses sous-sections en a. Une
-  // section repliee cache ses idees et ses sous-sections.
+  // Sections dans l'ordre du fichier, chacune suivie de ses idees. ProcWatch
+  // dit lesquelles afficher (celles qui ont des idees, les vides, celles
+  // creees ici). Une section repliee cache ses idees et ses sous-sections.
   const s = o.sections || [];
   const etat = etatSections(o);
-  let derniere = -1;
+  const parSection = new Map();
   o.idees.forEach((it, i) => {
-    for (let k = derniere + 1; k <= it.section; k++) {
-      if (s[k] && s[k].visible && !etat.enteteCache[k]) {
-        ul.append(enteteSection(k, etat));
-      }
+    if (!parSection.has(it.section)) {
+      parSection.set(it.section, []);
     }
-    derniere = Math.max(derniere, it.section);
-    if (it.section < 0 || !etat.ideesCachees[it.section]) {
-      const finSection = i + 1 >= o.idees.length || o.idees[i + 1].section !== it.section;
-      ul.append(carte(it, i, finSection));
+    parSection.get(it.section).push(i);
+  });
+  const rendreIdees = (k) => {
+    const l = parSection.get(k) || [];
+    l.forEach((i, n) => ul.append(carte(o.idees[i], i, n === l.length - 1)));
+  };
+  rendreIdees(-1);
+  s.forEach((x, k) => {
+    if (!x.visible || etat.enteteCache[k]) {
+      return;
+    }
+    ul.append(enteteSection(k, etat, !parSection.has(k)));
+    if (!etat.ideesCachees[k]) {
+      rendreIdees(k);
     }
   });
   if (edition && edition.nouvelle) {
@@ -298,7 +306,7 @@ function afficherListe() {
     ajusterSaisie(saisie);
     saisie.focus();
     li.scrollIntoView({ block: "nearest" });
-  } else if (o.idees.length === 0) {
+  } else if (!ul.children.length) {
     vide.hidden = false;
     vide.textContent = "Aucune idée pour l'instant : ajoutez la première.";
   }
@@ -340,11 +348,29 @@ function etatSections(o) {
   return { parent, restantes, enteteCache, ideesCachees };
 }
 
-function enteteSection(k, etat) {
+function enteteSection(k, etat, sansIdee) {
   const s = sections();
   const min = Math.min(...s.filter((x) => x.visible).map((x) => x.niveau));
   const repliee = !!s[k].repliee;
   const li = el("li", "il-section" + (repliee ? " repliee" : ""));
+  if (sansIdee && !repliee) {
+    // Section sans idee : la ligne d'insertion sous son titre ajoute la
+    // premiere.
+    const b = el("button", "il-inserer apres");
+    b.type = "button";
+    b.tabIndex = -1;
+    b.innerHTML = '<span class="il-inserer-plus">' + ICONES.plus + "</span>";
+    b.setAttribute("aria-label", "Ajouter une idée dans cette section");
+    b.title = "Ajouter une idée dans cette section";
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!glisse && !edition) {
+        edition = { nouvelle: true, niveau: 0, debutSection: k };
+        afficherListe();
+      }
+    });
+    li.append(b);
+  }
   li.dataset.section = k;
   li.style.setProperty("--rang", Math.min(s[k].niveau - min, 3));
   const titre = el("div");
@@ -676,9 +702,16 @@ function derniereVisible() {
   return partielle >= 0 ? partielle : idees().length - 1;
 }
 
-// Place la carte de saisie devant l'idee choisie, ou apres la sous-liste de
-// l'idee d'ancrage.
+// Place la carte de saisie devant l'idee choisie, sous le titre d'une
+// section, ou apres la sous-liste de l'idee d'ancrage.
 function placerNouvelle(ul, li) {
+  if (edition.debutSection !== undefined) {
+    const h = ul.querySelector(`.il-section[data-section="${edition.debutSection}"]`);
+    if (h) {
+      h.after(li);
+      return;
+    }
+  }
   if (edition.devant !== undefined) {
     const c = ul.querySelector(`.il-carte[data-index="${edition.devant}"]`);
     if (c) {
@@ -706,14 +739,17 @@ function carteNouvelle() {
   coche.type = "checkbox";
   coche.disabled = true;
   coche.setAttribute("aria-hidden", "true");
-  const saisie = zoneSaisie("", "Nouvelle idée");
-  saisie.placeholder = "Nouvelle idée";
+  const saisie = zoneSaisie("", "Nouvelle idée, ou ## Titre pour une section");
+  saisie.placeholder = "Idée, ou ## Titre pour une section";
+  // "#" en tete : la saisie cree une section (ecriture Markdown d'un titre).
+  saisie.addEventListener("input", () => li.classList.toggle("section", /^#{1,6}\s/.test(saisie.value)));
   li.append(el("span", "il-poignee"), coche, saisie);
 
   // Niveau maximal : un cran de plus que l'idee qui precede la carte (aucune
-  // en tete de liste).
+  // en tete de liste ou de section).
+  const debutSection = edition.debutSection;
   const devant = edition.devant;
-  const apres = devant === undefined ? edition.apres : -1;
+  const apres = devant === undefined && debutSection === undefined ? edition.apres : -1;
   let precedente = apres >= 0 && apres < idees().length ? finSousListe(apres) - 1 : -1;
   if (devant !== undefined) {
     precedente = devant > 0 && !idees()[devant].debut ? devant - 1 : -1;
@@ -732,11 +768,30 @@ function carteNouvelle() {
     if (devant !== undefined && idees()[devant]) {
       pos = { avant: ref(devant), section: null };
     }
+    if (debutSection !== undefined && sections()[debutSection]) {
+      pos = { avant: null, section: null, debut: refSection(debutSection) };
+    }
     finEdition();
     if (!t) {
       return;
     }
-    envoyer({ type: "inserer", avant: pos.avant, section: pos.section, niveau, idees: [{ texte: t, niveau, fait: false }] }).then((r) => {
+    const titre = /^(#{1,6})\s+(\S.*)$/.exec(t);
+    if (titre) {
+      // Nouvelle section : "#" seul prend le niveau des sections voisines,
+      // "##" a "######" le niveau ecrit. Entree ouvre aussitot la saisie de
+      // sa premiere idee, juste sous le titre.
+      envoyer({
+        type: "section", texte: titre[2], niveauTitre: titre[1].length > 1 ? titre[1].length : 0,
+        avant: pos.avant, section: pos.section, debut: pos.debut || null,
+      }).then((r) => {
+        if (r && suivante && !edition && r.resultat.index >= 0) {
+          edition = { nouvelle: true, niveau: 0, debutSection: r.resultat.index };
+          afficherListe();
+        }
+      });
+      return;
+    }
+    envoyer({ type: "inserer", avant: pos.avant, section: pos.section, debut: pos.debut || null, niveau, idees: [{ texte: t, niveau, fait: false }] }).then((r) => {
       if (r && suivante && !edition) {
         // Saisie en chaine : une nouvelle ligne au meme niveau, juste apres.
         const k = r.resultat.index;

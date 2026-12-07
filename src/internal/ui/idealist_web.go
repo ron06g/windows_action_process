@@ -44,6 +44,11 @@ type ideaListState struct {
 	// non dans la page : la fenetre se ferme a chaque perte du focus. Vit le
 	// temps de la session, rien n'est ecrit sur le disque.
 	folded map[string]map[string]bool
+	// created : sections creees depuis IdeaList, par fichier puis titre.
+	// Affichees meme sans idee le temps de la session : une section creee
+	// a la fin d'une autre a pu recevoir le texte libre qui suivait, et une
+	// section de texte sans idee est cachee.
+	created map[string]map[string]bool
 }
 
 // toggleIdeaList ouvre IdeaList, ou la ferme si elle est ouverte.
@@ -160,8 +165,20 @@ func (a *App) ideaTab(path string) ideaTab {
 		})
 	}
 	folded := a.idea.folded[strings.ToLower(path)]
-	for _, s := range f.Doc.Sections {
+	created := a.idea.created[strings.ToLower(path)]
+	for k, s := range f.Doc.Sections {
 		t.Sections = append(t.Sections, ideaSection{Titre: s.Title, Niveau: s.Level, Visible: s.Shown, Repliee: folded[s.Title]})
+		if !s.Shown && created[s.Title] {
+			// Section creee ici : affichee, ses parents avec elle.
+			t.Sections[k].Visible = true
+			level := s.Level
+			for p := k - 1; p >= 0 && level > 1; p-- {
+				if t.Sections[p].Niveau < level {
+					t.Sections[p].Visible = true
+					level = t.Sections[p].Niveau
+				}
+			}
+		}
 	}
 	t.Faites, t.Total = f.Doc.Counts()
 
@@ -320,6 +337,16 @@ func (a *App) applyIdeaOp(path string, op idealist.Op) (any, error) {
 	}
 	if replayed {
 		a.deps.Log.Info("liste IdeaList modifiee ailleurs : operation rejouee", "fichier", path, "operation", op.Type)
+	}
+	if op.Type == "section" && res.Index >= 0 && res.Index < len(f.Doc.Sections) {
+		if a.idea.created == nil {
+			a.idea.created = map[string]map[string]bool{}
+		}
+		key := strings.ToLower(path)
+		if a.idea.created[key] == nil {
+			a.idea.created[key] = map[string]bool{}
+		}
+		a.idea.created[key][f.Doc.Sections[res.Index].Title] = true
 	}
 	return map[string]any{"onglet": a.ideaTab(path), "resultat": res, "rejoue": replayed}, nil
 }

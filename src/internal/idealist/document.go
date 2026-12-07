@@ -47,11 +47,14 @@ type Section struct {
 	Level int
 	// Ideas est le nombre d'idees placees directement dans la section.
 	Ideas int
-	// Shown : la section contient des idees, ou l'une de ses sous-sections.
-	// Une section sans idee n'est pas affichee.
+	// Shown : la section contient des idees, ou l'une de ses sous-sections,
+	// ou elle est vide (ni texte ni sous-section : une section qui attend
+	// ses idees). Une section de texte sans idee n'est pas affichee : un
+	// document ordinaire en a beaucoup.
 	Shown bool
 
 	line int
+	text bool // texte libre propre a la section (hors lignes de soulignement)
 }
 
 // Document est un fichier de liste d'idees.
@@ -77,6 +80,9 @@ var (
 	reHeading = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$`)
 	reClosing = regexp.MustCompile(`(?:^|[ \t]+)#+$`)
 	reFence   = regexp.MustCompile("^[ \t]*(`{3,}|~{3,})")
+	// reRule : ligne de soulignement ou de separation ("-----", "=====",
+	// "***"), decoration qui ne compte pas comme du texte.
+	reRule = regexp.MustCompile(`^[ \t]*(?:(?:-[ \t]*){3,}|(?:=[ \t]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})$`)
 
 	bomUTF8 = []byte{0xEF, 0xBB, 0xBF}
 )
@@ -311,13 +317,18 @@ func (d *Document) reindex() {
 			if !blank(l) && leadingWidth(l) == 0 {
 				maxLevel = 0
 			}
+			if section >= 0 && !blank(l) && !reRule.MatchString(l) {
+				d.Sections[section].text = true
+			}
 		}
 	}
 
 	// Une section est affichee si elle ou l'une de ses sous-sections a des
-	// idees : parcours a rebours, en remontant le nombre d'idees.
+	// idees, ou si elle est vide : parcours a rebours, en remontant vers les
+	// sections parentes.
 	for s := len(d.Sections) - 1; s >= 0; s-- {
-		if d.Sections[s].Ideas > 0 {
+		sub := s+1 < len(d.Sections) && d.Sections[s+1].Level > d.Sections[s].Level
+		if d.Sections[s].Ideas > 0 || (!d.Sections[s].text && !sub) {
 			d.Sections[s].Shown = true
 		}
 		if !d.Sections[s].Shown {

@@ -308,6 +308,90 @@ func TestEndOfSection(t *testing.T) {
 	}
 }
 
+// Une section vide (rien, ou un soulignement) s'affiche ; une section de
+// texte sans idee, non ; un parent l'est par ses sous-sections.
+func TestEmptySectionsShown(t *testing.T) {
+	d := parse(t, "# T\n## Vide\n-----\n\n## Texte\nUn paragraphe.\n## Parent\n### Fille\ntexte\n## Fin\n")
+	got := map[string]bool{}
+	for _, s := range d.Sections {
+		got[s.Title] = s.Shown
+	}
+	want := map[string]bool{"Vide": true, "Texte": false, "Parent": false, "Fille": false, "Fin": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sections affichees : %v", got)
+	}
+}
+
+func TestInsertSection(t *testing.T) {
+	src := "# Projet\n\n## A\n- [ ] a1\n    - [ ] a1.1\n- [ ] a2\n\n## B\n- [ ] b1\n\nTexte libre final.\n"
+
+	// Entre deux idees : le titre prend le niveau de la section, les idees
+	// qui suivent passent dans la nouvelle.
+	d := parse(t, src)
+	r := apply(t, d, Op{Type: "section", Avant: ref(d, 2), Texte: "  Nouvelle  "})
+	if got := string(d.Bytes()); got != "# Projet\n\n## A\n- [ ] a1\n    - [ ] a1.1\n\n## Nouvelle\n- [ ] a2\n\n## B\n- [ ] b1\n\nTexte libre final.\n" {
+		t.Fatalf("entre deux idees : %q", got)
+	}
+	if d.Sections[r.Index].Title != "Nouvelle" || d.SectionTitle(d.Items[2].Section) != "Nouvelle" || d.Title != "Projet" {
+		t.Fatalf("section : %+v", d.Sections)
+	}
+
+	// Entre un parent et sa sous-idee : la sous-idee ouvre la nouvelle liste,
+	// au niveau 0, et le fichier le dit.
+	d = parse(t, src)
+	apply(t, d, Op{Type: "section", Avant: ref(d, 1), Texte: "Coupure", NiveauTitre: 3})
+	if !strings.Contains(string(d.Bytes()), "- [ ] a1\n\n### Coupure\n- [ ] a1.1\n- [ ] a2\n") || d.Items[1].Level != 0 {
+		t.Fatalf("coupure d'une sous-liste :\n%s", d.Bytes())
+	}
+
+	// A la fin de la derniere section : le texte libre qui suivait passe
+	// sous le nouveau titre ; la section est cachee (du texte, pas d'idee),
+	// mais sa premiere idee se place juste sous le titre, pas apres le texte.
+	d = parse(t, src)
+	b := d.SectionRefOf(1)
+	r = apply(t, d, Op{Type: "section", Section: &b, Texte: "Suite"})
+	if d.Sections[r.Index].Shown {
+		t.Fatal("section de texte sans idee affichee")
+	}
+	nouvelle := d.SectionRefOf(r.Index)
+	apply(t, d, Op{Type: "inserer", Debut: &nouvelle, Idees: []NewItem{{Text: "premiere"}}})
+	if !strings.HasSuffix(string(d.Bytes()), "- [ ] b1\n\n## Suite\n- [ ] premiere\n\nTexte libre final.\n") {
+		t.Fatalf("premiere idee de la section :\n%s", d.Bytes())
+	}
+
+	// Sans section dans le fichier : niveau 2 (un niveau 1 nommerait
+	// l'onglet). Titre vide refuse.
+	d = parse(t, "# Courses\n- [ ] pain\n- [ ] vis\n")
+	apply(t, d, Op{Type: "section", Avant: ref(d, 1), Texte: "Bricolage"})
+	if got := string(d.Bytes()); got != "# Courses\n- [ ] pain\n\n## Bricolage\n- [ ] vis\n" || d.Title != "Courses" {
+		t.Fatalf("premiere section : %q", got)
+	}
+	if _, err := d.Apply(Op{Type: "section", Texte: " \t "}); err != ErrEmptyTitle {
+		t.Fatalf("titre vide : %v", err)
+	}
+
+	// En fin de fichier sans fin de ligne finale : section puis idee.
+	d = parse(t, "## A\n- [ ] a")
+	r = apply(t, d, Op{Type: "section", Texte: "B"})
+	sec := d.SectionRefOf(r.Index)
+	apply(t, d, Op{Type: "inserer", Debut: &sec, Idees: []NewItem{{Text: "b"}}})
+	if got := string(d.Bytes()); got != "## A\n- [ ] a\n\n## B\n- [ ] b\n" || !d.Sections[1].Shown {
+		t.Fatalf("fin de fichier : %q", got)
+	}
+}
+
+// Debut d'une section : devant sa premiere idee, apres son texte
+// d'introduction ; sans idee, sous le titre et son soulignement.
+func TestStartOfSection(t *testing.T) {
+	d := parse(t, "## S\nIntro.\n\n- [ ] a\n## T\n-----\nTexte.\n")
+	s, tt := d.SectionRefOf(0), d.SectionRefOf(1)
+	apply(t, d, Op{Type: "inserer", Debut: &s, Idees: []NewItem{{Text: "premiere"}}})
+	apply(t, d, Op{Type: "inserer", Debut: &tt, Idees: []NewItem{{Text: "t1"}}})
+	if got := string(d.Bytes()); got != "## S\nIntro.\n\n- [ ] premiere\n- [ ] a\n## T\n-----\n- [ ] t1\n\nTexte.\n" {
+		t.Fatalf("debut de section : %q", got)
+	}
+}
+
 // Rejeu : deux idees de meme texte et memes parents, dans deux sections.
 func TestLocateBySection(t *testing.T) {
 	d := parse(t, "## A\n- [ ] x\n## B\n- [ ] x\n")

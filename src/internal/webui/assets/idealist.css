@@ -64,7 +64,9 @@ body.glisser .il-inserer, .il-carte.il-nouvelle .il-inserer { display: none; }
 .il-carte:hover .editer, .il-carte:focus-within .editer, .il-carte .editer.a-note { opacity: 1; }
 .il-carte .editer.a-note { color: var(--accent); }
 
-.il-section { list-style: none; padding: 6px 0 0 calc(var(--rang, 0) * 14px); color: var(--doux);
+.il-carte.il-nouvelle.section .il-case { visibility: hidden; }
+.il-carte.il-nouvelle.section .il-saisie { font-weight: 700; color: var(--doux); }
+.il-section { position: relative; list-style: none; padding: 6px 0 0 calc(var(--rang, 0) * 14px); color: var(--doux);
               font-weight: 700; font-size: calc(13.5px - var(--rang, 0) * .75px); overflow-wrap: anywhere; }
 .il-section:first-child { padding-top: 0; }
 .il-section-bouton { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px 4px 2px; border: 0;

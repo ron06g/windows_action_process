@@ -196,9 +196,11 @@ focus la referment ; l'epingle la garde ouverte.
   - **Idee** : une ligne `- [ ] texte` ou `- [x] texte` (aussi `*` et `+`).
     Les idees de tete sont a la marge : un retrait de 4 espaces ou plus apres
     un titre ferait un bloc de code en Markdown.
-  - **Sections** : les titres `#` a `######` ; une section sans idee n'est
-    pas affichee. S'il n'y a qu'un titre `#` et qu'il precede les idees, il
-    nomme l'onglet ; sinon l'onglet porte le nom du fichier.
+  - **Sections** : les titres `#` a `######`. Une section de texte sans
+    idee n'est pas affichee (un document ordinaire en a beaucoup) ; une
+    section vide, ou seulement soulignee (`-----`), l'est. S'il n'y a qu'un
+    titre `#` et qu'il precede les idees, il nomme l'onglet ; sinon l'onglet
+    porte le nom du fichier.
   - **Note** : les lignes plus en retrait que l'idee, juste en dessous. Elle
     suit l'idee quand on la deplace ou la supprime.
   - Un titre ou une ligne de texte a la marge ferme la liste : l'idee
@@ -214,7 +216,14 @@ focus la referment ; l'epingle la garde ouverte.
   intercaler une idee, survoler l'espace entre deux idees : une ligne
   **+ ———** apparait ; un clic ouvre la saisie a cet endroit, au niveau de
   l'idee du dessous (sous la derniere idee d'une section : a la fin de la
-  section). Tab et Maj+Tab ajustent le niveau. Une idee
+  section). Tab et Maj+Tab ajustent le niveau. **Creer une section** :
+  dans la meme saisie, commencer par `#` puis un espace (`# Courses`) ; le
+  titre prend le niveau des sections voisines (`##` a `######` imposent le
+  leur) et les idees situees en dessous passent dans la nouvelle section.
+  Entree ouvre aussitot la saisie de sa premiere idee. Une section creee
+  depuis IdeaList reste affichee, meme vide, jusqu'a la sortie de
+  ProcWatch ; sous le titre d'une section sans idee, la ligne **+ ———**
+  ajoute la premiere. Une idee
   longue est coupee a deux lignes ; l'info-bulle donne le texte complet et la
   note. La poignee deplace une idee et ses sous-idees, d'une section a
   l'autre (au-dessus d'un en-tete : fin de la section precedente) ; glisser

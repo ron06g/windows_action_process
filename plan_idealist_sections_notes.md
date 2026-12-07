@@ -57,6 +57,15 @@ de l'utilisateur), au survol ; devant l'idee du dessous, a son niveau, ou a
 la fin d'une section sous sa derniere idee. Essaye au navigateur integre :
 rendu au survol, insertion d'une sous-idee entre deux soeurs, saisie en
 chaine, fin de section avec Tab (sous-idee), ecriture au bon endroit.
+
+Ajout du 2026-12-07 : creation de section par `#` en tete de la saisie
+d'une nouvelle idee (choix de l'utilisateur, plutot qu'un bouton sur la
+ligne d'insertion). Sections vides desormais affichees (avant : toute
+section sans idee etait cachee, si bien qu'un titre ajoute a la main
+n'apparaissait pas). Tests : `TestEmptySectionsShown`, `TestInsertSection`,
+`TestStartOfSection`. Essaye au navigateur integre : section entre deux
+idees (coupe la section), en fin de derniere section avec texte libre
+apres (affichee, premiere idee sous le titre), `#hashtag` reste une idee.
 Observe sans lien avec ce lot : ouverte par un raccourci simule, la fenetre
 volante ne prend pas le premier plan (elle le prend au premier clic) ; a
 confirmer avec une vraie frappe.
