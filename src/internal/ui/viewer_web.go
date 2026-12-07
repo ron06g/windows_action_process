@@ -25,6 +25,13 @@ import (
 
 const viewerWatchPeriod = 2 * time.Second
 
+// Une seule position et une seule taille pour toutes les visionneuses, quel
+// que soit leur type : la derniere fermee donne celles de la suivante.
+const (
+	viewerPlacementName = "visionneuses"
+	windowStateFile     = "etat_fenetres.json"
+)
+
 type viewerState struct {
 	s *viewer.Session
 	// notified : changement sur le disque deja signale a la page.
@@ -34,9 +41,18 @@ type viewerState struct {
 type viewersState struct {
 	open map[string]*viewerState
 	stop chan struct{}
+	// placements : fichier d'etat des fenetres, a cote de la configuration.
+	placements *webui.PlacementStore
 }
 
 func viewerKey(path string) string { return "viewer:" + strings.ToLower(path) }
+
+func (a *App) windowPlacements() *webui.PlacementStore {
+	if a.viewers.placements == nil {
+		a.viewers.placements = webui.NewPlacementStore(filepath.Join(filepath.Dir(a.deps.Store.Path()), windowStateFile))
+	}
+	return a.viewers.placements
+}
 
 // showViewerDialog demande un fichier puis l'ouvre.
 func (a *App) showViewerDialog() {
@@ -70,6 +86,10 @@ func (a *App) openViewer(path string) {
 	}
 
 	name := filepath.Base(path)
+	var placement *webui.Placement
+	if p, ok := a.windowPlacements().Get(viewerPlacementName); ok {
+		placement = &p
+	}
 	var win *webui.Window
 	s.Edit = func(p string) {
 		a.mw.Synchronize(func() {
@@ -85,7 +105,13 @@ func (a *App) openViewer(path string) {
 		Height:    780,
 		MinWidth:  640,
 		MinHeight: 420,
-		Page:      "viewer.html",
+		Placement: placement,
+		OnPlacement: func(p webui.Placement) {
+			if err := a.windowPlacements().Set(viewerPlacementName, p); err != nil {
+				a.deps.Log.Warn("memorisation de la position des visionneuses", "erreur", err)
+			}
+		},
+		Page: "viewer.html",
 		Handler: func(_ *webui.Window, method string, data json.RawMessage) (any, error) {
 			res, err := s.Handle(method, data)
 			switch {

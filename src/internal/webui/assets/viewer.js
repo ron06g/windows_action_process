@@ -36,6 +36,7 @@ const ICONES = {
   replier: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14l5-5 5 5M7 20l5-5 5 5"/></svg>',
   valide: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
   invalide: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>',
+  suivre: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></svg>',
 };
 
 function bouton(libelle, action, options = {}) {
@@ -86,6 +87,10 @@ let taille = 13;       // taille de la police (zoom)
 let tailleInitiale = 13;
 let rechercheOuverte = false;
 let fichierChange = null; // bandeau en cours : "modifie" ou "supprime"
+// Suivre le fichier : recharger des qu'il change sur le disque (sauf
+// modifications en cours). Propre a la fenetre ; le reglage des options
+// donne sa valeur a l'ouverture.
+let suivre = false;
 const json = { valide: null, erreur: null, lisible: null, replies: new Set(), visibles: [], stats: null, valideLe: 0,
   arbreOuvert: new Set(["[]"]), enfants: new Map() };
 
@@ -103,6 +108,7 @@ async function charger() {
     return;
   }
   reglages = doc.reglages;
+  suivre = !!reglages.recharger;
   taille = tailleInitiale = reglages.taille;
   source = enregistre = doc.texte;
   if (doc.type === "markdown") {
@@ -172,6 +178,21 @@ function groupeModif() {
   return g;
 }
 
+// Interrupteur "Suivre le fichier". L'activer alors qu'un changement est
+// signale (et sans modification en cours) recharge aussitot.
+function boutonSuivre() {
+  const b = bouton("Suivre le fichier", () => {
+    suivre = !suivre;
+    b.setAttribute("aria-pressed", String(suivre));
+    if (suivre && fichierChange === "modifie" && !modifie()) {
+      recharger();
+      bandeau("info", "Fichier rechargé : il avait été modifié sur le disque.", 3000, "disque-info");
+    }
+  }, { icone: "suivre", presse: suivre, titre: "Suivre le fichier : recharger dès qu'il change sur le disque, sauf modifications en cours" });
+  b.classList.add("b-suivre");
+  return b;
+}
+
 function nouvelleZone(parent, options) {
   zone = new Zone(parent, Object.assign({
     auChangement: changementZone,
@@ -195,7 +216,7 @@ function construireTexte() {
   const nfo = doc.type === "nfo";
   const outils = $("#outils");
   outils.append(cheminEl(), el("span", "espaceur"));
-  outils.append(bouton("Rechercher (Ctrl+F)", () => ouvrirRecherche(), { icone: "chercher", presse: false, classe: "b-chercher" }));
+  outils.append(bouton("Rechercher (Ctrl+F)", () => ouvrirRecherche(), { icone: "chercher", presse: false, classe: "b-chercher" }), boutonSuivre());
   const bNum = bouton("Numéros de ligne", () => {
     reglages.numeros = !reglages.numeros;
     bNum.setAttribute("aria-pressed", String(reglages.numeros));
@@ -344,6 +365,7 @@ function construireMarkdown() {
       bouton("Rechercher dans le document (Ctrl+F)", () => ouvrirRecherche(), { icone: "chercher" }),
       bouton("Taille du texte", () => zoomer(taille >= tailleInitiale + 6 ? 0 : 2), { texte: "Aa", titre: "Taille du texte (Ctrl+molette)" }),
       bouton("Ouvrir avec l'éditeur par défaut", ouvrirExterne, { icone: "externe" }),
+      boutonSuivre(),
       el("span", "sep"));
     const bEditer = el("button", "bouton principal", "◫ Éditer");
     bEditer.type = "button";
@@ -381,7 +403,7 @@ function construireMarkdown() {
   for (const b of f.querySelectorAll("button")) b.disabled = lecture;
   const bLecture = bouton("Lecture", () => changerModeMd("lecture"), { texte: "Lecture", titre: "Revenir à la lecture" });
   bLecture.className = "bouton b-lecture";
-  outils.append(f, el("span", "espaceur"), groupeModif(), bLecture);
+  outils.append(f, el("span", "espaceur"), boutonSuivre(), groupeModif(), bLecture);
 
   if (modeMd !== "apercu") {
     const gauche = el("div", "principal");
@@ -642,7 +664,7 @@ function construireJson() {
   pastille.addEventListener("click", () => {
     if (json.erreur) allerErreur();
   });
-  outils.append(pastille, el("span", "sep"), groupeModif(),
+  outils.append(boutonSuivre(), pastille, el("span", "sep"), groupeModif(),
     segments("Panneau latéral", [["tree", "Arborescence"], ["stats", "Statistiques"]], panneauJson, (p) => {
       panneauJson = panneauJson === p ? "none" : p;
       construire();
@@ -1138,7 +1160,7 @@ async function recharger() {
 pw.on("viewer.fichier", (d) => {
   if (!doc) return;
   if (d.etat === "modifie") {
-    if (!modifie() && reglages.recharger) {
+    if (!modifie() && suivre) {
       recharger();
       bandeau("info", "Fichier rechargé : il a été modifié sur le disque.", 3000, "disque-info");
       return;

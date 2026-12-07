@@ -158,18 +158,99 @@ func newWindow(m *Manager, spec WindowSpec) (*Window, error) {
 		win.SendMessage(hwnd, win.WM_SETICON, 0, uintptr(small)) // ICON_SMALL
 	}
 
-	if spec.Flyout {
+	show := int32(win.SW_SHOWNORMAL)
+	switch {
+	case spec.Flyout:
 		w.placeFlyout()
-	} else {
+	case spec.Placement != nil && w.applyPlacement(*spec.Placement):
+		if spec.Placement.Maximized {
+			show = win.SW_SHOWMAXIMIZED
+		}
+	default:
 		w.placeOnCursorMonitor()
 	}
 	if spec.NoActivate {
 		win.ShowWindow(hwnd, win.SW_SHOWNOACTIVATE)
 	} else {
-		win.ShowWindow(hwnd, win.SW_SHOWNORMAL)
+		win.ShowWindow(hwnd, show)
 		win.SetForegroundWindow(hwnd)
 	}
 	return w, nil
+}
+
+// cascadeStepLogPix : decalage d'une fenetre rouverte a la place d'une autre.
+const cascadeStepLogPix = 30
+
+// applyPlacement place la fenetre, avant son affichage, selon un placement
+// retenu ; faux s'il n'est plus visible sur aucun ecran.
+func (w *Window) applyPlacement(p Placement) bool {
+	r := win.RECT{Left: p.Left, Top: p.Top, Right: p.Right, Bottom: p.Bottom}
+	hmon, _, _ := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&r)), win.MONITOR_DEFAULTTONULL)
+	if hmon == 0 {
+		return false
+	}
+	mi := win.MONITORINFO{}
+	mi.CbSize = uint32(unsafe.Sizeof(mi))
+	if !win.GetMonitorInfo(win.HMONITOR(hmon), &mi) {
+		return false
+	}
+	work := Rect{mi.RcWork.Left, mi.RcWork.Top, mi.RcWork.Right, mi.RcWork.Bottom}
+	p, ok := Fit(p, work)
+	if !ok {
+		return false
+	}
+	var open []Rect
+	for _, o := range w.m.windows {
+		var or win.RECT
+		if o != w && !o.spec.Flyout && o.state != stateClosed && win.GetWindowRect(o.hwnd, &or) {
+			open = append(open, Rect{or.Left, or.Top, or.Right, or.Bottom})
+		}
+	}
+	p = Cascade(p, open, scale(cascadeStepLogPix, w.dpi()), work)
+	// Deux fois : le premier deplacement peut changer d'ecran, donc
+	// d'echelle, et Windows redimensionne alors la fenetre (WM_DPICHANGED).
+	for range 2 {
+		win.SetWindowPos(w.hwnd, 0, p.Left, p.Top, p.Right-p.Left, p.Bottom-p.Top, win.SWP_NOZORDER|win.SWP_NOACTIVATE)
+	}
+	return true
+}
+
+// savePlacement transmet la position et la taille de la fenetre normale
+// (hors agrandissement) et son etat agrandi. Jamais l'etat reduit : une
+// fenetre reduite garde la position d'ou elle a ete reduite.
+func (w *Window) savePlacement() {
+	if w.spec.OnPlacement == nil || w.spec.Flyout {
+		return
+	}
+	wp := win.WINDOWPLACEMENT{}
+	wp.Length = uint32(unsafe.Sizeof(wp))
+	if !win.GetWindowPlacement(w.hwnd, &wp) {
+		return
+	}
+	// GetWindowPlacement rend des coordonnees de l'espace de travail, dont
+	// l'origine est le coin de la zone de travail de l'ecran principal (une
+	// barre des taches en haut ou a gauche la decale) : ramenees a l'ecran.
+	dx, dy := workspaceOrigin()
+	r := wp.RcNormalPosition
+	maximized := wp.ShowCmd == win.SW_SHOWMAXIMIZED ||
+		(wp.ShowCmd == win.SW_SHOWMINIMIZED && wp.Flags&win.WPF_RESTORETOMAXIMIZED != 0)
+	w.spec.OnPlacement(Placement{
+		Left: r.Left + dx, Top: r.Top + dy, Right: r.Right + dx, Bottom: r.Bottom + dy,
+		Maximized: maximized,
+	})
+}
+
+// workspaceOrigin rend le coin de la zone de travail de l'ecran principal,
+// en pixels de l'ecran.
+func workspaceOrigin() (int32, int32) {
+	probe := win.RECT{Right: 1, Bottom: 1}
+	hmon, _, _ := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&probe)), win.MONITOR_DEFAULTTOPRIMARY)
+	mi := win.MONITORINFO{}
+	mi.CbSize = uint32(unsafe.Sizeof(mi))
+	if !win.GetMonitorInfo(win.HMONITOR(hmon), &mi) {
+		return 0, 0
+	}
+	return mi.RcWork.Left - mi.RcMonitor.Left, mi.RcWork.Top - mi.RcMonitor.Top
 }
 
 // cursorMonitor rend la position du pointeur et l'ecran ou il se trouve :
@@ -733,6 +814,10 @@ func (w *Window) teardown() {
 	if w.state == stateClosed {
 		return
 	}
+	// Pendant WM_DESTROY, la fenetre existe encore : derniere occasion de
+	// relever sa position (fermeture par l'utilisateur ou sortie du
+	// programme, qui detruit toutes les fenetres).
+	w.savePlacement()
 	w.state = stateClosed
 
 	if w.controller.valid() {

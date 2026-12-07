@@ -55,6 +55,29 @@
     <span id="annulation-texte"></span>
     <button type="button" id="annulation-bouton">Annuler (Ctrl+Z)</button>
   </div>
+
+  <section class="il-panneau" id="panneau" role="dialog" aria-modal="true" aria-labelledby="panneau-titre" hidden>
+    <header class="il-panneau-entete">
+      <h2 id="panneau-titre">Modifier l'idée</h2>
+      <button type="button" class="icone" id="panneau-fermer" aria-label="Fermer (Échap)" title="Fermer (Échap)">
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="il-bandeau" id="panneau-bandeau" role="status" hidden></div>
+    <label class="il-champ">
+      <span>Idée</span>
+      <textarea id="panneau-texte" rows="4" spellcheck="true"></textarea>
+    </label>
+    <label class="il-champ il-champ-note">
+      <span>Note <em>écrite en retrait sous l'idée dans le fichier</em></span>
+      <textarea id="panneau-note" spellcheck="true" placeholder="Détails, étapes, liens…"></textarea>
+    </label>
+    <footer class="il-panneau-pied">
+      <span class="il-astuce">Ctrl+Entrée : enregistrer</span>
+      <button type="button" class="bouton" id="panneau-annuler">Annuler</button>
+      <button type="button" class="bouton principal" id="panneau-enregistrer">Enregistrer</button>
+    </footer>
+  </section>
 </div>
 </body>
 </html>

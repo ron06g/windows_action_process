@@ -3,8 +3,13 @@
 // La page affiche ce que ProcWatch lui envoie et lui transmet chaque
 // modification sous forme d'operation. ProcWatch l'applique au fichier,
 // l'enregistre et renvoie l'onglet a jour, qui fait foi. Une operation
-// designe son idee par son rang, son texte et ceux de ses parents : si le
-// fichier a change ailleurs entre-temps, ProcWatch la retrouve.
+// designe son idee par son rang, son texte, ceux de ses parents et le titre
+// de sa section : si le fichier a change ailleurs entre-temps, ProcWatch la
+// retrouve.
+//
+// Les titres du fichier forment des sections ; les lignes en retrait sous
+// une idee forment sa note, visible en info-bulle et modifiable dans le
+// panneau d'edition.
 "use strict";
 
 const $ = (s) => document.querySelector(s);
@@ -12,21 +17,24 @@ const DECALAGE = 22; // pixels par niveau, comme dans la feuille de style
 
 let onglets = [];
 let actif = 0;
-let edition = null; // { index } ou { nouvelle: true, niveau }
+// Saisie en cours : { index } (modification rapide), { nouvelle: true,
+// niveau, apres } (nouvelle idee placee apres la sous-liste de l'idee
+// "apres", -1 en fin de liste) ou { panneau: true, ... } (panneau d'edition).
+let edition = null;
 let glisse = null; // glisser-deposer en cours
 let enAttente = []; // onglets recus pendant une saisie, appliques ensuite
-let annulable = null; // derniere suppression : { chemin, idees, avant }
+let annulable = null; // derniere suppression : { chemin, idees, avant, section }
 let minuterieAnnulation = 0;
 let minuterieBandeau = 0;
 let fileOps = Promise.resolve();
 
 const onglet = () => onglets[actif];
 const idees = () => (onglet() ? onglet().idees : []);
+const sections = () => (onglet() ? onglet().sections || [] : []);
 
 // --------------------------------------------------------------- references
 
-function cheminDe(i) {
-  const l = idees();
+function cheminDans(l, i) {
   const p = [];
   let niveau = l[i].niveau;
   for (let j = i - 1; j >= 0 && niveau > 0; j--) {
@@ -38,7 +46,33 @@ function cheminDe(i) {
   return p;
 }
 
-const ref = (i) => ({ index: i, texte: idees()[i].texte, chemin: cheminDe(i) });
+function titreSection(s, o) {
+  const t = o || onglet();
+  return t && s >= 0 && t.sections && t.sections[s] ? t.sections[s].titre : "";
+}
+
+// Reference de l'idee i d'un onglet (l'onglet actif par defaut).
+function refDans(o, i) {
+  const it = o.idees[i];
+  return { index: i, texte: it.texte, chemin: cheminDans(o.idees, i), section: titreSection(it.section, o) };
+}
+
+const ref = (i) => refDans(onglet(), i);
+const refSection = (s) => ({ index: s, titre: titreSection(s) });
+
+// Rang d'une idee designee par une reference dans un onglet, -1 si elle n'y
+// est plus : meme regle que ProcWatch (rang, sinon texte, parents, section).
+function localiser(o, r) {
+  const pareil = (i) => {
+    const x = refDans(o, i);
+    return x.texte.trim() === r.texte.trim() && x.section.trim() === (r.section || "").trim() &&
+      x.chemin.length === r.chemin.length && x.chemin.every((c, k) => c.trim() === r.chemin[k].trim());
+  };
+  if (r.index >= 0 && r.index < o.idees.length && pareil(r.index)) {
+    return r.index;
+  }
+  return o.idees.findIndex((_, i) => pareil(i));
+}
 
 function finSousListe(i) {
   const l = idees();
@@ -49,11 +83,24 @@ function finSousListe(i) {
   return j;
 }
 
+// Emplacement juste apres la sous-liste de l'idee i, sans quitter sa
+// section : devant l'idee suivante si elle est dans la meme section, sinon
+// a la fin de la section.
+function apresSousListe(i) {
+  const l = idees();
+  const fin = finSousListe(i);
+  if (fin < l.length && l[fin].section === l[i].section) {
+    return { avant: ref(fin), section: null };
+  }
+  return { avant: null, section: refSection(l[i].section) };
+}
+
 // --------------------------------------------------------------- operations
 
 // Les operations partent une par une, dans l'ordre : chacune s'applique au
-// resultat de la precedente.
-function envoyer(op, cible) {
+// resultat de la precedente. En mode silencieux, une erreur n'est pas
+// affichee dans le bandeau : la reponse la porte (champ erreur).
+function envoyer(op, cible, silencieux) {
   const o = cible || onglet();
   if (!o) {
     return Promise.resolve(null);
@@ -64,6 +111,9 @@ function envoyer(op, cible) {
     .then((r) => {
       appliquerOnglet(r.onglet);
       if (r.erreur) {
+        if (silencieux) {
+          return r;
+        }
         bandeau(r.erreur, "", 6000);
         return null;
       }
@@ -73,6 +123,9 @@ function envoyer(op, cible) {
       return r;
     })
     .catch((err) => {
+      if (silencieux) {
+        return { erreur: err.message };
+      }
       bandeau(err.message, "erreur", 6000);
       return null;
     });
@@ -96,6 +149,8 @@ const ICONES = {
   croix: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   nuage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  crayon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+  note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 19h4"/></svg>',
 };
 
 function el(balise, classe, texte) {
@@ -214,15 +269,44 @@ function afficherListe() {
   if (o.erreur) {
     return;
   }
-  o.idees.forEach((it, i) => ul.append(carte(it, i)));
+  // Les en-tetes precedent la premiere idee de leur section ; une section
+  // sans idee n'apparait que si l'une de ses sous-sections en a.
+  const s = o.sections || [];
+  let derniere = -1;
+  o.idees.forEach((it, i) => {
+    for (let k = derniere + 1; k <= it.section; k++) {
+      if (s[k] && s[k].visible) {
+        ul.append(enteteSection(k));
+      }
+    }
+    derniere = Math.max(derniere, it.section);
+    ul.append(carte(it, i));
+  });
   if (edition && edition.nouvelle) {
     const li = carteNouvelle();
-    ul.append(li);
-    li.querySelector(".il-saisie").focus();
+    placerNouvelle(ul, li);
+    const saisie = li.querySelector(".il-saisie");
+    ajusterSaisie(saisie);
+    saisie.focus();
+    li.scrollIntoView({ block: "nearest" });
   } else if (o.idees.length === 0) {
     vide.hidden = false;
     vide.textContent = "Aucune idée pour l'instant : ajoutez la première.";
   }
+  marquerCoupures();
+}
+
+function enteteSection(k) {
+  const s = sections();
+  const min = Math.min(...s.filter((x) => x.visible).map((x) => x.niveau));
+  const li = el("li", "il-section");
+  li.dataset.section = k;
+  li.style.setProperty("--rang", Math.min(s[k].niveau - min, 3));
+  const t = el("span", "", s[k].titre || "Sans titre");
+  t.setAttribute("role", "heading");
+  t.setAttribute("aria-level", String(s[k].niveau));
+  li.append(t);
+  return li;
 }
 
 function carte(it, i) {
@@ -248,6 +332,16 @@ function carte(it, i) {
   texte.addEventListener("click", () => commencerEdition(i));
   texte.addEventListener("keydown", (e) => toucheCarte(e, i));
 
+  // Icone d'edition : toujours visible sur une idee qui a une note (il y a
+  // plus a lire), sinon au survol, comme une action.
+  const editer = el("button", "icone editer" + (it.note ? " a-note" : ""));
+  editer.type = "button";
+  editer.innerHTML = it.note ? ICONES.note : ICONES.crayon;
+  const libelle = it.note ? "Voir et modifier l'idée et sa note (Ctrl+E)" : "Modifier l'idée, ajouter une note (Ctrl+E)";
+  editer.setAttribute("aria-label", libelle);
+  editer.title = libelle;
+  editer.addEventListener("click", () => ouvrirPanneau(i));
+
   const sup = el("button", "icone supprimer");
   sup.type = "button";
   sup.innerHTML = ICONES.croix;
@@ -255,9 +349,34 @@ function carte(it, i) {
   sup.title = "Supprimer";
   sup.addEventListener("click", () => supprimer(i));
 
-  li.append(poignee, coche, texte, sup);
+  li.append(poignee, coche, texte, editer, sup);
   return li;
 }
+
+// Texte coupe a deux lignes : l'info-bulle donne le texte complet, puis la
+// note. Toutes les mesures avant la moindre ecriture.
+function marquerCoupures() {
+  const l = idees();
+  const textes = Array.from(document.querySelectorAll("#liste .il-carte[data-index] .il-texte"));
+  const coupes = textes.map((t) => t.scrollHeight > t.clientHeight + 1);
+  textes.forEach((t, k) => {
+    const it = l[Number(t.parentElement.dataset.index)];
+    if (!it) {
+      return;
+    }
+    t.title = coupes[k] || it.note ? it.texte + (it.note ? "\n\n" + it.note : "") : "";
+  });
+}
+
+let minuterieTaille = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(minuterieTaille);
+  minuterieTaille = setTimeout(() => {
+    if (!edition && !glisse) {
+      marquerCoupures();
+    }
+  }, 150);
+});
 
 function focusCarte(i) {
   const t = document.querySelector(`#liste .il-carte[data-index="${i}"] .il-texte`);
@@ -267,6 +386,23 @@ function focusCarte(i) {
 }
 
 // --------------------------------------------------------------- saisie
+
+// Zone de saisie d'une ligne qui grandit avec le texte : une idee longue
+// reste lisible pendant qu'on la modifie. Le texte reste sur une ligne dans
+// le fichier (Entree valide, pas de saut de ligne).
+function zoneSaisie(valeur, libelle) {
+  const s = el("textarea", "il-saisie");
+  s.rows = 1;
+  s.value = valeur;
+  s.setAttribute("aria-label", libelle);
+  s.addEventListener("input", () => ajusterSaisie(s));
+  return s;
+}
+
+function ajusterSaisie(s) {
+  s.style.height = "auto";
+  s.style.height = s.scrollHeight + "px";
+}
 
 function finEdition() {
   edition = null;
@@ -291,10 +427,9 @@ function commencerEdition(i) {
   }
   edition = { index: i };
   const span = li.querySelector(".il-texte");
-  const saisie = el("input", "il-saisie");
-  saisie.value = idees()[i].texte;
-  saisie.setAttribute("aria-label", "Texte de l'idée");
+  const saisie = zoneSaisie(idees()[i].texte, "Texte de l'idée");
   span.replaceWith(saisie);
+  ajusterSaisie(saisie);
   saisie.focus();
   saisie.setSelectionRange(saisie.value.length, saisie.value.length);
 
@@ -304,12 +439,12 @@ function commencerEdition(i) {
       return Promise.resolve(null);
     }
     fini = true;
-    const t = saisie.value.trim();
+    const t = saisie.value.replace(/[\r\n\t]+/g, " ").trim();
     // Reference prise avant de reappliquer d'eventuelles mises a jour
     // recues pendant la saisie.
     const cible = ref(i);
     finEdition();
-    if (enregistrer && t && t !== cible.texte) {
+    if (enregistrer && t && t !== cible.texte.trim()) {
       return envoyer({ type: "texte", cible, texte: t });
     }
     return Promise.resolve(null);
@@ -336,6 +471,9 @@ function commencerEdition(i) {
   saisie.addEventListener("blur", () => terminer(true));
 }
 
+// Nouvelle idee : au niveau et dans la section de la derniere idee
+// entierement visible, apres ses sous-idees. Liste entierement visible :
+// en fin de liste.
 function nouvelleIdee() {
   const o = onglet();
   if (!o || o.erreur || glisse) {
@@ -348,9 +486,49 @@ function nouvelleIdee() {
     }
     return;
   }
-  const l = idees();
-  edition = { nouvelle: true, niveau: l.length ? l[l.length - 1].niveau : 0 };
+  if (edition) {
+    return;
+  }
+  const k = derniereVisible();
+  edition = { nouvelle: true, niveau: k >= 0 ? idees()[k].niveau : 0, apres: k };
   afficherListe();
+}
+
+// Rang de la derniere idee entierement visible dans la zone de defilement,
+// a defaut de la derniere en partie visible ; -1 sans idee.
+function derniereVisible() {
+  const zone = $(".il-zone").getBoundingClientRect();
+  let entiere = -1;
+  let partielle = -1;
+  for (const c of document.querySelectorAll("#liste .il-carte[data-index]")) {
+    const r = c.getBoundingClientRect();
+    if (r.bottom <= zone.top || r.top >= zone.bottom) {
+      continue;
+    }
+    partielle = Number(c.dataset.index);
+    if (r.top >= zone.top - 1 && r.bottom <= zone.bottom + 1) {
+      entiere = partielle;
+    }
+  }
+  if (entiere >= 0) {
+    return entiere;
+  }
+  return partielle >= 0 ? partielle : idees().length - 1;
+}
+
+// Place la carte de saisie apres la sous-liste de l'idee d'ancrage.
+function placerNouvelle(ul, li) {
+  const a = edition.apres;
+  if (a < 0 || a >= idees().length) {
+    ul.append(li);
+    return;
+  }
+  const c = ul.querySelector(`.il-carte[data-index="${finSousListe(a) - 1}"]`);
+  if (c) {
+    c.after(li);
+  } else {
+    ul.append(li);
+  }
 }
 
 function carteNouvelle() {
@@ -360,10 +538,14 @@ function carteNouvelle() {
   coche.type = "checkbox";
   coche.disabled = true;
   coche.setAttribute("aria-hidden", "true");
-  const saisie = el("input", "il-saisie");
+  const saisie = zoneSaisie("", "Nouvelle idée");
   saisie.placeholder = "Nouvelle idée";
-  saisie.setAttribute("aria-label", "Nouvelle idée");
   li.append(el("span", "il-poignee"), coche, saisie);
+
+  // Niveau maximal : un cran de plus que l'idee qui precede la carte.
+  const apres = edition.apres;
+  const precedente = apres >= 0 && apres < idees().length ? finSousListe(apres) - 1 : -1;
+  const max = precedente >= 0 ? idees()[precedente].niveau + 1 : 0;
 
   let fini = false;
   const valider = (suivante) => {
@@ -371,16 +553,18 @@ function carteNouvelle() {
       return;
     }
     fini = true;
-    const t = saisie.value.trim();
+    const t = saisie.value.replace(/[\r\n\t]+/g, " ").trim();
     const niveau = edition ? edition.niveau : 0;
+    const pos = apres >= 0 && apres < idees().length ? apresSousListe(apres) : { avant: null, section: null };
     finEdition();
     if (!t) {
       return;
     }
-    envoyer({ type: "inserer", niveau, idees: [{ texte: t, niveau, fait: false }] }).then((r) => {
+    envoyer({ type: "inserer", avant: pos.avant, section: pos.section, niveau, idees: [{ texte: t, niveau, fait: false }] }).then((r) => {
       if (r && suivante && !edition) {
-        // Saisie en chaine : une nouvelle ligne au meme niveau.
-        edition = { nouvelle: true, niveau };
+        // Saisie en chaine : une nouvelle ligne au meme niveau, juste apres.
+        const k = r.resultat.index;
+        edition = { nouvelle: true, niveau: idees()[k] ? idees()[k].niveau : niveau, apres: k };
         afficherListe();
       }
     });
@@ -397,14 +581,179 @@ function carteNouvelle() {
       finEdition();
     } else if (e.key === "Tab") {
       e.preventDefault();
-      const l = idees();
-      const max = l.length ? l[l.length - 1].niveau + 1 : 0;
       edition.niveau = Math.max(0, Math.min(edition.niveau + (e.shiftKey ? -1 : 1), max));
       li.style.setProperty("--niveau", edition.niveau);
     }
   });
   saisie.addEventListener("blur", () => setTimeout(() => valider(false), 0));
   return li;
+}
+
+// --------------------------------------------------------------- panneau
+
+function ouvrirPanneau(i) {
+  if (glisse || edition) {
+    return;
+  }
+  const o = onglet();
+  const it = o && o.idees[i];
+  if (!it) {
+    return;
+  }
+  // texte, note : version du fichier sur laquelle la saisie se fonde.
+  edition = { panneau: true, chemin: o.chemin, ref: ref(i), texte: it.texte, note: it.note || "", confirmer: false };
+  $("#panneau-texte").value = it.texte;
+  $("#panneau-note").value = it.note || "";
+  bandeauPanneau("");
+  $("#panneau").hidden = false;
+  pw.call("idealist.edition", true).catch(() => {});
+  const t = $("#panneau-texte");
+  t.focus();
+  t.setSelectionRange(t.value.length, t.value.length);
+}
+
+const noteSaisie = () => $("#panneau-note").value.replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+
+function panneauModifie() {
+  if (!edition || !edition.panneau) {
+    return false;
+  }
+  return $("#panneau-texte").value.replace(/[\r\n\t]+/g, " ").trim() !== edition.texte.trim() || noteSaisie() !== edition.note.replace(/\s+$/, "");
+}
+
+function fermerPanneau() {
+  const r = edition && edition.panneau ? edition.ref : null;
+  $("#panneau").hidden = true;
+  pw.call("idealist.edition", false).catch(() => {});
+  finEdition();
+  if (r) {
+    const k = localiser(onglet(), r);
+    focusCarte(k >= 0 ? k : r.index);
+  }
+}
+
+function annulerPanneau() {
+  if (edition.confirmer) {
+    // Echap pendant la demande de confirmation : on reprend la saisie.
+    edition.confirmer = false;
+    bandeauPanneau("");
+    return;
+  }
+  if (!panneauModifie()) {
+    fermerPanneau();
+    return;
+  }
+  edition.confirmer = true;
+  bandeauPanneau("Abandonner les modifications ?", "", [
+    ["Abandonner", fermerPanneau],
+    ["Continuer la saisie", () => annulerPanneau()],
+  ]);
+}
+
+async function enregistrerPanneau(ecraser) {
+  const e = edition;
+  if (!e || !e.panneau) {
+    return;
+  }
+  const texte = $("#panneau-texte").value.replace(/[\r\n\t]+/g, " ").trim();
+  if (!texte) {
+    bandeauPanneau("Le texte d'une idée ne peut pas être vide.", "erreur");
+    return;
+  }
+  if (!panneauModifie()) {
+    fermerPanneau();
+    return;
+  }
+  const o = onglets.find((x) => x.chemin === e.chemin);
+  const op = { type: "texte", cible: e.ref, texte, note: noteSaisie() };
+  if (!ecraser) {
+    op.noteAvant = e.note;
+  }
+  const r = await envoyer(op, o, true);
+  if (edition !== e) {
+    return;
+  }
+  if (r && !r.erreur) {
+    fermerPanneau();
+    focusCarte(r.resultat.index);
+    return;
+  }
+  const message = r ? r.erreur : "Enregistrement impossible.";
+  const frais = onglets.find((x) => x.chemin === e.chemin);
+  const k = frais ? localiser(frais, e.ref) : -1;
+  if (/note a été modifiée/.test(message) && k >= 0) {
+    bandeauPanneau("La note a été modifiée ailleurs pendant la saisie.", "", [
+      ["Recharger (perdre ma saisie)", () => reprendreFichier(frais, k)],
+      ["Écraser avec ma version", () => enregistrerPanneau(true)],
+    ]);
+  } else if (k < 0) {
+    bandeauPanneau("Cette idée a été modifiée ou supprimée ailleurs : impossible de l'enregistrer. Copiez votre saisie avant de fermer.", "erreur");
+  } else {
+    bandeauPanneau(message, "erreur");
+  }
+}
+
+// Reprend dans le panneau la version du fichier de l'idee k de l'onglet o.
+function reprendreFichier(o, k) {
+  const it = o.idees[k];
+  edition.ref = refDans(o, k);
+  edition.texte = it.texte;
+  edition.note = it.note || "";
+  edition.confirmer = false;
+  $("#panneau-texte").value = it.texte;
+  $("#panneau-note").value = it.note || "";
+  bandeauPanneau("");
+}
+
+// Fichier modifie ailleurs pendant que le panneau est ouvert : sans saisie
+// en cours, le panneau suit le fichier ; avec une saisie, il le signale.
+function suivrePanneau(o) {
+  const e = edition;
+  const k = localiser(o, e.ref);
+  if (k < 0) {
+    bandeauPanneau("Cette idée a été modifiée ou supprimée ailleurs. Votre saisie reste ici : copiez-la avant de fermer.", "erreur");
+    return;
+  }
+  const it = o.idees[k];
+  if (it.texte === e.texte && (it.note || "") === e.note) {
+    return;
+  }
+  if (!panneauModifie()) {
+    reprendreFichier(o, k);
+    bandeauPanneau("Idée mise à jour : le fichier a été modifié ailleurs.", "info");
+    return;
+  }
+  bandeauPanneau("L'idée a été modifiée ailleurs pendant la saisie.", "", [
+    ["Recharger (perdre ma saisie)", () => reprendreFichier(o, k)],
+    ["Garder ma version", () => {
+      // La version du fichier devient la base : enregistrer l'ecrasera.
+      e.ref = refDans(o, k);
+      e.texte = it.texte;
+      e.note = it.note || "";
+      bandeauPanneau("");
+    }],
+  ]);
+}
+
+function bandeauPanneau(texte, classe, actions) {
+  const b = $("#panneau-bandeau");
+  b.replaceChildren();
+  b.className = "il-bandeau" + (classe ? " " + classe : "");
+  b.hidden = !texte;
+  if (!texte) {
+    return;
+  }
+  b.append(el("div", "", texte));
+  if (actions && actions.length) {
+    const zone = el("div", "il-actions");
+    for (const [libelle, action] of actions) {
+      const bt = el("button", "bouton", libelle);
+      bt.type = "button";
+      bt.addEventListener("click", action);
+      zone.append(bt);
+    }
+    b.append(zone);
+  }
 }
 
 // --------------------------------------------------------------- actions
@@ -414,38 +763,53 @@ function changerNiveau(i, delta) {
   if (i < 0 || i >= l.length) {
     return Promise.resolve(null);
   }
-  const max = i > 0 ? l[i - 1].niveau + 1 : 0;
+  const max = i > 0 && !l[i].debut ? l[i - 1].niveau + 1 : 0;
   const niveau = Math.max(0, Math.min(l[i].niveau + delta, max));
   if (niveau === l[i].niveau) {
     return Promise.resolve(null);
   }
-  const fin = finSousListe(i);
-  return envoyer({ type: "deplacer", cible: ref(i), avant: fin < l.length ? ref(fin) : null, niveau });
+  const pos = apresSousListe(i);
+  return envoyer({ type: "deplacer", cible: ref(i), avant: pos.avant, section: pos.section, niveau });
 }
 
-// Deplacement d'une idee (et de ses sous-idees) parmi ses soeurs.
+// Deplacement d'une idee (et de ses sous-idees) parmi ses soeurs. Une idee
+// de tete en bord de section passe dans la section voisine : a la fin de la
+// precedente, au debut de la suivante.
 function deplacerVoisin(i, sens) {
   const l = idees();
-  const niveau = l[i].niveau;
-  let avant;
+  const it = l[i];
+  const niveau = it.niveau;
+  let op;
   if (sens < 0) {
     let j = i - 1;
-    while (j >= 0 && l[j].niveau > niveau) {
+    while (j >= 0 && l[j].niveau > niveau && l[j].section === it.section) {
       j--;
     }
-    if (j < 0 || l[j].niveau < niveau) {
+    if (j >= 0 && l[j].section === it.section && l[j].niveau === niveau) {
+      op = { avant: ref(j), section: null, niveau };
+    } else if (niveau === 0 && i > 0 && l[i - 1].section !== it.section) {
+      op = { avant: null, section: refSection(l[i - 1].section), niveau: 0 };
+    } else {
       return;
     }
-    avant = ref(j);
   } else {
     const suivante = finSousListe(i);
-    if (suivante >= l.length || l[suivante].niveau !== niveau) {
+    if (suivante >= l.length) {
       return;
     }
-    const apres = finSousListe(suivante);
-    avant = apres < l.length ? ref(apres) : null;
+    if (l[suivante].section !== it.section) {
+      if (niveau !== 0) {
+        return;
+      }
+      op = { avant: ref(suivante), section: null, niveau: 0 };
+    } else {
+      if (l[suivante].niveau !== niveau) {
+        return;
+      }
+      op = { ...apresSousListe(suivante), niveau };
+    }
   }
-  envoyer({ type: "deplacer", cible: ref(i), avant, niveau }).then((r) => r && focusCarte(r.resultat.index));
+  envoyer({ type: "deplacer", cible: ref(i), ...op }).then((r) => r && focusCarte(r.resultat.index));
 }
 
 function toucheCarte(e, i) {
@@ -456,6 +820,9 @@ function toucheCarte(e, i) {
   } else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
     e.preventDefault();
     changerNiveau(i, e.key === "ArrowLeft" ? -1 : 1).then((r) => r && focusCarte(r.resultat.index));
+  } else if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "e") {
+    e.preventDefault();
+    ouvrirPanneau(i);
   } else if (e.key === "ArrowUp" && i > 0) {
     e.preventDefault();
     focusCarte(i - 1);
@@ -482,7 +849,7 @@ function supprimer(i) {
       return;
     }
     const retirees = r.resultat.supprimees || [];
-    annulable = { chemin: o.chemin, idees: retirees, avant: r.resultat.avant || null };
+    annulable = { chemin: o.chemin, idees: retirees, avant: r.resultat.avant || null, section: r.resultat.section || null };
     const sous = retirees.length > 1 ? ` (et ${retirees.length - 1} sous-idée${retirees.length > 2 ? "s" : ""})` : "";
     montrerAnnulation(`« ${texte} » supprimée${sous}`);
   });
@@ -508,12 +875,12 @@ function annulerSuppression() {
   cacherAnnulation();
   const o = onglets.find((x) => x.chemin === a.chemin);
   if (o) {
-    envoyer({ type: "inserer", avant: a.avant, niveau: a.idees[0].niveau, idees: a.idees }, o);
+    envoyer({ type: "inserer", avant: a.avant, section: a.avant ? null : a.section, niveau: a.idees[0].niveau, idees: a.idees }, o);
   }
 }
 
 function choisirOnglet(k) {
-  if (k === actif || glisse) {
+  if (k === actif || glisse || (edition && edition.panneau)) {
     return;
   }
   edition = null;
@@ -534,7 +901,7 @@ function debutGlisser(e, i) {
   }
   e.preventDefault();
   const l = idees();
-  const cartes = Array.from(document.querySelectorAll("#liste .il-carte"));
+  const cartes = Array.from(document.querySelectorAll("#liste .il-carte[data-index]"));
   const source = cartes[i];
   const rect = source.getBoundingClientRect();
 
@@ -544,16 +911,19 @@ function debutGlisser(e, i) {
   document.body.append(fantome);
 
   const fin = finSousListe(i);
+  // Element qui suit la sous-liste : y deposer ne deplace rien.
+  const suivant = cartes[fin - 1].nextElementSibling;
   for (let k = i; k < fin; k++) {
     cartes[k].classList.add("il-masquee");
   }
 
   const poignee = e.currentTarget;
   glisse = {
-    i, fin, cartes, poignee, fantome,
+    i, fin, poignee, fantome, suivant,
     x0: e.clientX, y0: e.clientY,
     emplacement: el("li", "il-emplacement"),
-    avant: fin < l.length ? fin : null,
+    devant: suivant,
+    cible: null,
     niveau: l[i].niveau,
   };
   document.body.classList.add("glisser");
@@ -564,39 +934,54 @@ function debutGlisser(e, i) {
   placerEmplacement(e.clientX, e.clientY);
 }
 
+// L'emplacement se place devant une carte ou un en-tete de section. Devant
+// un en-tete, c'est la fin de la section precedente ; juste apres, le debut
+// de la sienne.
 function placerEmplacement(x, y) {
   const g = glisse;
   const l = idees();
-  let avant = null;
-  for (let k = 0; k < l.length; k++) {
-    if (k >= g.i && k < g.fin) {
-      continue;
-    }
-    const r = g.cartes[k].getBoundingClientRect();
+  const ul = $("#liste");
+  const elements = Array.from(ul.children).filter((e) =>
+    (e.classList.contains("il-section") || e.classList.contains("il-carte")) && !e.classList.contains("il-masquee"));
+
+  let devant = null;
+  for (const e of elements) {
+    const r = e.getBoundingClientRect();
     if (y < r.top + r.height / 2) {
-      avant = k;
+      devant = e;
       break;
     }
   }
-  // Idee qui precedera la sous-liste deplacee : elle borne le niveau.
+  // Section de l'emplacement : celle du dernier en-tete qui le precede.
+  // Idee qui le precede dans cette section : elle borne le niveau.
+  let section = -1;
   let prec = -1;
-  for (let k = (avant === null ? l.length : avant) - 1; k >= 0; k--) {
-    if (k < g.i || k >= g.fin) {
-      prec = k;
+  for (const e of elements) {
+    if (e === devant) {
       break;
     }
+    if (e.classList.contains("il-section")) {
+      section = Number(e.dataset.section);
+      prec = -1;
+    } else {
+      prec = Number(e.dataset.index);
+    }
+  }
+  const devantCarte = devant && devant.classList.contains("il-carte");
+  if (devantCarte && l[Number(devant.dataset.index)].debut) {
+    prec = -1;
   }
   const max = prec >= 0 ? l[prec].niveau + 1 : 0;
   const voulu = l[g.i].niveau + Math.round((x - g.x0) / DECALAGE);
-  g.avant = avant;
   g.niveau = Math.max(0, Math.min(voulu, max));
+  g.devant = devant;
+  g.cible = devantCarte ? { avant: Number(devant.dataset.index), section: null } : { avant: null, section };
   g.emplacement.style.setProperty("--niveau", g.niveau);
 
-  const ul = $("#liste");
-  if (avant === null) {
-    ul.append(g.emplacement);
+  if (devant) {
+    ul.insertBefore(g.emplacement, devant);
   } else {
-    ul.insertBefore(g.emplacement, g.cartes[avant]);
+    ul.append(g.emplacement);
   }
 }
 
@@ -614,7 +999,7 @@ function terminerGlisser() {
   document.body.classList.remove("glisser");
   g.fantome.remove();
   g.emplacement.remove();
-  g.cartes.forEach((c) => c.classList.remove("il-masquee"));
+  document.querySelectorAll("#liste .il-masquee").forEach((c) => c.classList.remove("il-masquee"));
   g.poignee.removeEventListener("pointermove", bougerGlisser);
   g.poignee.removeEventListener("pointerup", lacherGlisser);
   g.poignee.removeEventListener("pointercancel", annulerGlisser);
@@ -627,9 +1012,16 @@ function lacherGlisser() {
   }
   const g = terminerGlisser();
   const l = idees();
-  const memePlace = g.avant === null ? g.fin === l.length : g.avant === g.fin;
-  if (!(memePlace && g.niveau === l[g.i].niveau)) {
-    envoyer({ type: "deplacer", cible: ref(g.i), avant: g.avant === null ? null : ref(g.avant), niveau: g.niveau });
+  const memePlace = g.devant === g.suivant;
+  if (!(memePlace && g.niveau === l[g.i].niveau) && g.cible) {
+    const avant = g.cible.avant;
+    envoyer({
+      type: "deplacer",
+      cible: ref(g.i),
+      avant: avant === null ? null : ref(avant),
+      section: avant === null ? refSection(g.cible.section) : null,
+      niveau: g.niveau,
+    });
   }
   finEdition();
 }
@@ -658,6 +1050,9 @@ $("#epingle").addEventListener("click", () => {
   b.setAttribute("aria-pressed", String(epinglee));
   pw.call("idealist.epingler", epinglee).catch(() => {});
 });
+$("#panneau-fermer").addEventListener("click", () => annulerPanneau());
+$("#panneau-annuler").addEventListener("click", () => annulerPanneau());
+$("#panneau-enregistrer").addEventListener("click", () => enregistrerPanneau(false));
 
 document.addEventListener("keydown", (e) => {
   if (glisse) {
@@ -667,7 +1062,17 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (e.target.matches && e.target.matches("input.il-saisie")) {
+  if (edition && edition.panneau) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      annulerPanneau();
+    } else if (e.key === "Enter" && e.ctrlKey) {
+      e.preventDefault();
+      enregistrerPanneau(false);
+    }
+    return;
+  }
+  if (e.target.matches && e.target.matches(".il-saisie")) {
     return;
   }
   if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z") {
@@ -684,6 +1089,9 @@ document.addEventListener("keydown", (e) => {
 
 // Fichier modifie ailleurs (autre poste, client de synchronisation, editeur).
 pw.on("idealist.onglet", (d) => {
+  if (edition && edition.panneau && d.onglet.chemin === edition.chemin) {
+    suivrePanneau(d.onglet);
+  }
   if (edition || glisse) {
     enAttente.push(d.onglet);
     return;
@@ -710,6 +1118,10 @@ async function charger() {
     const k = onglets.findIndex((o) => o.chemin === avant);
     actif = k >= 0 ? k : 0;
     $("#epingle").hidden = !r.epinglable;
+    if (edition && edition.panneau) {
+      $("#panneau").hidden = true;
+      pw.call("idealist.edition", false).catch(() => {});
+    }
     edition = null;
     afficher();
   } catch (err) {

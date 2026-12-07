@@ -84,6 +84,15 @@ type WindowSpec struct {
 	// CloseOnDeactivate ferme la fenetre quand elle perd le focus (modifiable
 	// ensuite par Window.SetCloseOnDeactivate, pour une epingle).
 	CloseOnDeactivate bool
+	// Placement : position et taille a l'ouverture (fenetre normale), en
+	// pixels de l'ecran. Ramene sur l'ecran qu'il recouvre le plus, decale
+	// si une autre fenetre occupe deja cette place ; ignore s'il n'est plus
+	// visible sur aucun ecran. Nil : centree sur l'ecran du pointeur, aux
+	// dimensions Width x Height.
+	Placement *Placement
+	// OnPlacement recoit la position et la taille de la fenetre a sa
+	// fermeture (fenetre normale), pour la rouvrir de meme.
+	OnPlacement func(Placement)
 	// Page est le chemin de la page dans les ressources embarquees.
 	Page string
 	// Resource sert les ressources propres a la fenetre, demandees sous

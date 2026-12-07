@@ -39,11 +39,22 @@ body { border: 1px solid var(--ligne-forte); }
 .il-poignee:hover { color: var(--doux); background: var(--carte-survol); }
 .il-poignee svg { width: 10px; height: 16px; }
 .il-case { width: 17px; height: 17px; margin: 0 6px 0 0; flex: none; accent-color: var(--vert); cursor: pointer; }
-.il-texte { flex: 1; min-width: 0; padding: 4px 2px; border-radius: 4px; overflow-wrap: anywhere; cursor: text; user-select: text; }
+/* Texte limite a deux lignes ; le texte complet est dans l'info-bulle et le
+   panneau d'edition. */
+.il-texte { flex: 1; min-width: 0; padding: 4px 2px; border-radius: 4px; overflow-wrap: anywhere; cursor: text; user-select: text;
+            display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .il-texte:focus-visible { outline-offset: 0; }
 .il-carte.faite .il-texte { color: var(--ligne-forte); text-decoration: line-through; }
-.il-saisie { flex: 1; min-width: 0; border: 0; padding: 4px 2px; background: none; outline: none; }
+.il-saisie { flex: 1; min-width: 0; border: 0; padding: 4px 2px; background: none; outline: none;
+             resize: none; overflow: hidden; line-height: inherit; }
 .il-carte.il-nouvelle { border-style: dashed; border-color: var(--accent); }
+.il-carte .editer { opacity: 0; }
+.il-carte:hover .editer, .il-carte:focus-within .editer, .il-carte .editer.a-note { opacity: 1; }
+.il-carte .editer.a-note { color: var(--accent); }
+
+.il-section { list-style: none; padding: 10px 4px 0 calc(4px + var(--rang, 0) * 14px); color: var(--doux);
+              font-weight: 700; font-size: calc(13.5px - var(--rang, 0) * .75px); overflow-wrap: anywhere; }
+.il-section:first-child { padding-top: 2px; }
 
 .il-emplacement { list-style: none; min-height: 40px; margin-left: calc(var(--niveau, 0) * 22px);
                   border: 1.5px dashed var(--accent); border-radius: 8px;
@@ -73,3 +84,23 @@ body.glisser, body.glisser * { cursor: grabbing !important; user-select: none !i
 .il-annulation span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .il-annulation button { border: 0; background: none; color: inherit; font-weight: 700; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
 .il-annulation button:hover { background: rgb(255 255 255 / .12); }
+
+/* Panneau d'edition : dans la fenetre (une autre fenetre fermerait la
+   fenetre volante), par-dessus la liste. */
+.il-panneau { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; gap: 10px;
+              padding: 10px 12px 12px 14px; background: var(--fond); border: 1px solid var(--ligne-forte); }
+.il-panneau[hidden] { display: none; }
+.il-panneau-entete { display: flex; align-items: center; gap: 8px; }
+.il-panneau-entete h2 { flex: 1; margin: 0; font-size: 15px; }
+.il-panneau .il-bandeau { margin: 0; }
+.il-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.il-actions .bouton { padding: 4px 10px; font-size: 12.5px; }
+.il-champ { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--doux); }
+.il-champ em { font-style: normal; font-weight: 400; }
+.il-champ textarea { resize: none; padding: 7px 9px; border: 1px solid var(--ligne); border-radius: 6px; background: var(--carte);
+                     color: var(--texte); font-size: 13.5px; font-weight: 400; line-height: 1.45; }
+.il-champ textarea:focus { outline: none; border-color: var(--accent); }
+.il-champ-note { flex: 1; min-height: 0; }
+.il-champ-note textarea { flex: 1; min-height: 80px; font: 12.5px/1.5 var(--mono); }
+.il-panneau-pied { display: flex; align-items: center; gap: 8px; }
+.il-panneau-pied .il-astuce { text-align: left; }

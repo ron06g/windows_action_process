@@ -180,18 +180,49 @@ contre la barre des taches. Un nouveau clic sur l'icone, Echap ou la perte du
 focus la referment ; l'epingle la garde ouverte.
 
 * **Un onglet par fichier `.md`**, choisi dans Options > IdeaList (fichier
-  existant ou a creer). Chaque idee est une ligne de liste de taches
-  Markdown : `- [ ] texte`, `- [x] texte`, deux espaces par niveau. Le
-  premier titre `# ...` du fichier donne le nom de l'onglet. Le reste du
-  fichier (texte libre, tableaux) est conserve tel quel : seules les lignes de
-  la liste sont reecrites, et une ligne non modifiee l'est a l'identique
-  (encodage, fins de ligne).
+  existant ou a creer). Le fichier peut etre un document Markdown ordinaire :
+
+  ```markdown
+  # Projet                      <- nom de l'onglet (seul titre #, avant les idees)
+  Texte libre, non affiche dans IdeaList.
+
+  ## Serveur                    <- section
+  - [ ] Securiser
+      - [ ] tester              <- sous-idee (un niveau par retrait)
+  - [ ] Basculer de domaine
+        Prevoir un generateur   <- note : lignes en retrait sous l'idee
+  ```
+
+  - **Idee** : une ligne `- [ ] texte` ou `- [x] texte` (aussi `*` et `+`).
+    Les idees de tete sont a la marge : un retrait de 4 espaces ou plus apres
+    un titre ferait un bloc de code en Markdown.
+  - **Sections** : les titres `#` a `######` ; une section sans idee n'est
+    pas affichee. S'il n'y a qu'un titre `#` et qu'il precede les idees, il
+    nomme l'onglet ; sinon l'onglet porte le nom du fichier.
+  - **Note** : les lignes plus en retrait que l'idee, juste en dessous. Elle
+    suit l'idee quand on la deplace ou la supprime.
+  - Un titre ou une ligne de texte a la marge ferme la liste : l'idee
+    suivante repart au premier niveau. Le contenu des blocs de code
+    (```` ``` ````) n'est jamais lu comme des idees.
+  - Le reste du fichier (texte libre, tableaux) est conserve tel quel : seules
+    les lignes des idees et de leurs notes sont reecrites, et une ligne non
+    modifiee l'est a l'identique (encodage, fins de ligne).
 * **Manipulation** : cocher, cliquer sur le texte pour le modifier, croix
-  rouge pour supprimer (Ctrl+Z annule), bouton **+** pour ajouter (Entree
-  enchaine une nouvelle idee). La poignee deplace une idee et ses sous-idees ;
-  glisser vers la droite ou la gauche change le niveau. Au clavier : Tab et
-  Maj+Tab (niveau, en saisie), Alt+fleches (deplacer, changer de niveau),
-  Espace (cocher), Suppr.
+  rouge pour supprimer (Ctrl+Z annule), bouton **+** pour ajouter : la
+  nouvelle idee prend le niveau et la section de la derniere idee visible et
+  se place apres ses sous-idees (Entree enchaine une nouvelle idee). Une idee
+  longue est coupee a deux lignes ; l'info-bulle donne le texte complet et la
+  note. La poignee deplace une idee et ses sous-idees, d'une section a
+  l'autre (au-dessus d'un en-tete : fin de la section precedente) ; glisser
+  vers la droite ou la gauche change le niveau. Au clavier : Tab et Maj+Tab
+  (niveau, en saisie), Alt+fleches (deplacer, y compris vers la section
+  voisine ; changer de niveau), Espace (cocher), Suppr.
+* **Panneau d'edition** : l'icone a droite d'une idee (toujours visible sur
+  une idee qui a une note) ou Ctrl+E ouvre, dans la fenetre, le texte complet
+  et la note, modifiables (Ctrl+Entree enregistre, Echap annule). Pendant
+  l'edition, la fenetre ne se ferme pas en perdant le focus. Si le fichier
+  change ailleurs pendant la saisie, un bandeau propose de recharger ou de
+  garder sa version ; rien n'est ecrase sans le dire.
 * **Partage entre postes** : il suffit de choisir un fichier place dans un
   dossier synchronise (Google Drive pour ordinateur, OneDrive, bibliotheques
   Teams). ProcWatch ne se connecte a aucun service. Chaque modification est
@@ -262,10 +293,16 @@ encodage, fins de ligne, taille), enregistrement Ctrl+S.
   pas representer est signale avec sa position, et un bouton enregistre en
   UTF-8. Fermer une fenetre modifiee demande confirmation ; la barre de titre
   porte « ● ».
-* **Fichier modifie ailleurs** : relu automatiquement si rien n'est en cours
-  dans la fenetre (reglable), sinon un bandeau propose de recharger ou de
-  garder sa version. Les fichiers ne sont surveilles que tant qu'une
-  visionneuse est ouverte.
+* **Fichier modifie ailleurs** : avec l'interrupteur **Suivre le fichier**
+  de la barre d'outils (propre a chaque fenetre ; sa valeur de depart vient
+  d'Options > Visionneuses), le fichier est relu des qu'il change, sauf
+  modification en cours dans la fenetre. Sinon, un bandeau signale le
+  changement et propose de recharger ou de garder sa version. Les fichiers ne
+  sont surveilles que tant qu'une visionneuse est ouverte.
+* **Position et taille** : une visionneuse s'ouvre ou la derniere a ete
+  fermee, a la meme taille, agrandie si elle l'etait. Un ecran debranche
+  depuis ramene au placement par defaut ; une visionneuse qui tomberait
+  exactement sur une autre est decalee de 30 pixels.
 * **Securite** : le HTML d'un document Markdown n'est jamais execute ; les
   images distantes ne sont pas chargees (aucune requete reseau) ; seules les
   images locales voisines du document s'affichent. Un lien vers un autre
@@ -306,6 +343,8 @@ Mode portable : `config.json` et `ProcWatch.log` sont lus et ecrits **a cote de
 l'executable**. L'ensemble (exe + config + scripts) peut donc etre deplace ou
 copie sur une cle USB. Le journal est desactive par defaut : `ProcWatch.log`
 n'est cree qu'une fois un niveau choisi (Options > Avance, ou `-loglevel`).
+`etat_fenetres.json`, a cote de la configuration, retient la position et la
+taille des visionneuses ; le supprimer revient au placement par defaut.
 
 Un autre emplacement peut etre impose :
 
@@ -378,7 +417,7 @@ avec un message qui le dit.
 | `viewers.line_numbers` | `true` | Numeros de ligne des visionneuses |
 | `viewers.word_wrap` | `false` | Retour a la ligne automatique |
 | `viewers.font`, `viewers.font_size` | `"Cascadia Mono"`, `13` | Police du texte et du code (8 a 32) |
-| `viewers.reload_on_change` | `true` | Recharge un fichier modifie ailleurs, sauf modifications en cours |
+| `viewers.reload_on_change` | `true` | Valeur de depart de l'interrupteur Suivre le fichier : recharge un fichier modifie ailleurs, sauf modifications en cours |
 | `viewers.markdown.open_mode` | `"read"` | `read` (lecture), `split` (vue divisee) ou `source` (texte seul) |
 | `viewers.markdown.sync_scroll` | `true` | L'apercu suit le texte en vue divisee |
 | `viewers.json.open_mode` | `"pretty"` | `pretty` (lisible) ou `raw` (brut) |

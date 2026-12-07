@@ -37,6 +37,9 @@ type ideaListState struct {
 	closedAt time.Time
 	lastTab  string
 	stop     chan struct{}
+	// pinned : fenetre epinglee ; editing : panneau d'edition ouvert. L'un
+	// ou l'autre suspend la fermeture a la perte du focus.
+	pinned, editing bool
 }
 
 // toggleIdeaList ouvre IdeaList, ou la ferme si elle est ouverte.
@@ -71,6 +74,7 @@ func (a *App) showIdeaList() {
 			a.idea.closedAt = time.Now()
 			a.stopIdeaWatch()
 			a.idea.files = nil
+			a.idea.pinned, a.idea.editing = false, false
 		},
 	})
 	if err != nil {
@@ -84,18 +88,30 @@ type ideaItem struct {
 	Texte  string `json:"texte"`
 	Fait   bool   `json:"fait"`
 	Niveau int    `json:"niveau"`
+	// Section : rang dans ideaTab.Sections, -1 avant le premier titre.
+	Section int    `json:"section"`
+	Note    string `json:"note,omitempty"`
+	// Debut : premiere idee d'une liste, qui ne peut devenir sous-idee.
+	Debut bool `json:"debut,omitempty"`
+}
+
+type ideaSection struct {
+	Titre   string `json:"titre"`
+	Niveau  int    `json:"niveau"`
+	Visible bool   `json:"visible"`
 }
 
 type ideaTab struct {
-	Chemin   string     `json:"chemin"`
-	Nom      string     `json:"nom"`
-	Source   string     `json:"source"`
-	Existe   bool       `json:"existe"`
-	Idees    []ideaItem `json:"idees"`
-	Faites   int        `json:"faites"`
-	Total    int        `json:"total"`
-	Erreur   string     `json:"erreur,omitempty"`
-	Conflits []string   `json:"conflits,omitempty"`
+	Chemin   string        `json:"chemin"`
+	Nom      string        `json:"nom"`
+	Source   string        `json:"source"`
+	Existe   bool          `json:"existe"`
+	Idees    []ideaItem    `json:"idees"`
+	Sections []ideaSection `json:"sections"`
+	Faites   int           `json:"faites"`
+	Total    int           `json:"total"`
+	Erreur   string        `json:"erreur,omitempty"`
+	Conflits []string      `json:"conflits,omitempty"`
 }
 
 // ideaFile rend le fichier en memoire, relu du disque si demande.
@@ -117,10 +133,11 @@ func (a *App) ideaFile(path string, reload bool) (*idealist.File, error) {
 
 func (a *App) ideaTab(path string) ideaTab {
 	t := ideaTab{
-		Chemin: path,
-		Nom:    idealist.BaseName(path),
-		Source: idealist.Source(path, os.Getenv),
-		Idees:  []ideaItem{},
+		Chemin:   path,
+		Nom:      idealist.BaseName(path),
+		Source:   idealist.Source(path, os.Getenv),
+		Idees:    []ideaItem{},
+		Sections: []ideaSection{},
 	}
 	_, statErr := os.Stat(path)
 	t.Existe = statErr == nil
@@ -132,7 +149,13 @@ func (a *App) ideaTab(path string) ideaTab {
 	}
 	t.Nom = idealist.DisplayName(f.Doc, path)
 	for _, it := range f.Doc.Items {
-		t.Idees = append(t.Idees, ideaItem{Texte: it.Text, Fait: it.Done, Niveau: it.Level})
+		t.Idees = append(t.Idees, ideaItem{
+			Texte: it.Text, Fait: it.Done, Niveau: it.Level,
+			Section: it.Section, Note: it.Note, Debut: it.Start,
+		})
+	}
+	for _, s := range f.Doc.Sections {
+		t.Sections = append(t.Sections, ideaSection{Titre: s.Title, Niveau: s.Level, Visible: s.Shown})
 	}
 	t.Faites, t.Total = f.Doc.Counts()
 
@@ -187,12 +210,17 @@ func (a *App) ideaListHandler(w *webui.Window, method string, data json.RawMessa
 		}
 		return a.applyIdeaOp(req.Chemin, req.Op)
 
-	case "idealist.epingler":
-		var pinned bool
-		if err := json.Unmarshal(data, &pinned); err != nil {
+	case "idealist.epingler", "idealist.edition":
+		var on bool
+		if err := json.Unmarshal(data, &on); err != nil {
 			return nil, err
 		}
-		w.SetCloseOnDeactivate(!pinned && a.deps.Store.Config().IdeaList.CloseOnBlur)
+		if method == "idealist.epingler" {
+			a.idea.pinned = on
+		} else {
+			a.idea.editing = on
+		}
+		a.applyIdeaCloseOnBlur(w)
 		return nil, nil
 
 	case "idealist.ongletActif":
@@ -319,6 +347,13 @@ func (a *App) ideaListConfigChanged() {
 		w.Close()
 		return
 	}
-	w.SetCloseOnDeactivate(cfg.IdeaList.CloseOnBlur)
+	a.applyIdeaCloseOnBlur(w)
 	_ = w.Emit("idealist.recharger", nil)
+}
+
+// applyIdeaCloseOnBlur : la fenetre se ferme a la perte du focus si le
+// reglage le demande, sauf epinglee ou pendant l'edition d'une idee dans le
+// panneau (un clic ailleurs perdrait la saisie).
+func (a *App) applyIdeaCloseOnBlur(w *webui.Window) {
+	w.SetCloseOnDeactivate(a.deps.Store.Config().IdeaList.CloseOnBlur && !a.idea.pinned && !a.idea.editing)
 }

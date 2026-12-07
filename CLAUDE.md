@@ -200,7 +200,17 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
 - `ui/viewer_web.go` ne fait qu'ouvrir les fenetres (une par fichier, cle
   `viewer:` + chemin) et surveiller les fichiers : attributs relus toutes
   les 2 s tant qu'une visionneuse est ouverte, un seul signalement par
-  changement (`viewer.fichier`).
+  changement (`viewer.fichier`). La page decide du rechargement :
+  interrupteur "Suivre le fichier" propre a la fenetre (`suivre`), initialise
+  par `viewers.reload_on_change`, jamais par-dessus une modification en
+  cours.
+- Position et taille : un seul placement pour toutes les visionneuses,
+  retenu a la destruction de la fenetre (`WindowSpec.OnPlacement`, appele
+  depuis `teardown`, donc aussi a la sortie par `CloseAll`) et restaure avant
+  l'affichage (`WindowSpec.Placement`). Logique portable et testee dans
+  `webui/placement.go` (`Fit`, `Cascade`, `PlacementStore`) ; fichier
+  `etat_fenetres.json` a cote de la configuration, jamais dans
+  `config.json` (son ecriture declencherait toute la chaine `OnChange`).
 - Page `viewer.html` : `zone.js` (zone de saisie transparente sur un calque
   colore, gouttiere des numeros, seules les lignes visibles construites ;
   mode simple en lecture seule au-dela de 4 Mo) et `viewer.js` (quatre
@@ -222,8 +232,27 @@ garde l'icone, le menu et les fenetres existantes. Plan et maquettes :
   listes de taches Markdown, operations (cocher, texte, inserer, supprimer,
   deplacer) et rejeu. Les operations portent un etat (cocher : `fait`
   voulu), pas une bascule, et designent leur idee par `Ref` (rang, texte,
-  textes des parents) : rejouees sur une version modifiee ailleurs, elles
-  touchent la bonne idee ou echouent avec `ErrNotFound`.
+  textes des parents, titre de la section) : rejouees sur une version
+  modifiee ailleurs, elles touchent la bonne idee ou echouent avec
+  `ErrNotFound`.
+- Format : titres `#` a `######` = sections (`Document.Sections`, cachees
+  sans idee) ; un seul `#` avant les idees = titre de l'onglet ; lignes plus
+  en retrait juste sous une idee = sa note (`Item.Note`, sans retrait
+  commun), emportee par supprimer, deplacer et l'annulation ; contenu des
+  blocs ``` / ~~~ ignore. Un titre ou du texte a la marge coupe la
+  hierarchie (`Item.Start`) : une sous-liste ne chevauche jamais un titre.
+  Pas de normalisation des retraits (refusee par l'utilisateur) : seules les
+  lignes touchees, et celles bornees par `normalize`, sont reecrites.
+- Emplacements (`slot`) : devant une idee (`Avant`), fin d'une section
+  (`Section`, sans `Avant` : "devant la premiere idee de la section
+  suivante" tomberait sous le titre suivant) ou fin de liste ; toujours
+  apres la note de l'idee precedente. `texte` porte la note et la note
+  affichee (`NoteAvant`) : differente de celle du fichier, refus
+  `ErrNoteChanged` plutot qu'ecrasement.
+- Page : texte coupe a deux lignes (info-bulle = texte + note), panneau
+  d'edition dans la fenetre (une autre fenetre fermerait la fenetre volante)
+  qui suspend la fermeture a la perte du focus (`idealist.edition`) ; "+"
+  au niveau et dans la section de la derniere idee entierement visible.
 - `ui/idealist_web.go` : fenetre volante (`WindowSpec.Flyout`), relecture des
   fichiers a l'ouverture puis toutes les 2 s tant qu'elle est visible
   (jamais au repos), operation appliquee apres relecture si le fichier a
@@ -282,8 +311,9 @@ d'options pour ecrire la cle Run de la machine.
 `config`, `proc`, `engine`, `options`, `idealist`, `logging`, les fichiers
 portables de `hotkeys`, `textview`, `jsonview`, `mdview`, `viewer`,
 `fileassoc/groups.go`,
-`executor/command.go` et `webui/protocol.go` (protocole de messages, regles
-d'acces aux ressources) se compilent et se testent partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go`
+`executor/command.go`, `webui/protocol.go` (protocole de messages, regles
+d'acces aux ressources) et `webui/placement.go` (placement des fenetres) se
+compilent et se testent partout. `ui`, `platform`, `procevents` et les fichiers `*_windows.go`
 sont sous `//go:build windows`.
 
 ## Pieges (tous rencontres, tous couteux)
